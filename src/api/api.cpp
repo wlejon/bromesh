@@ -175,6 +175,11 @@ const bromesh::Animation* animationOf(Value v) {
     return h ? &h->animation : nullptr;
 }
 
+bromesh::SdfGraph* sdfGraphOf(Value v) {
+    HostSdfGraph* h = unwrapSdfGraph(v);
+    return h ? &h->graph : nullptr;
+}
+
 void installRigging() {
     ensureRiggingClassesInstalled();
 

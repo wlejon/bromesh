@@ -7,6 +7,10 @@
 #include <functional>
 #include <string>
 
+namespace bromesh {
+class SdfGraph;
+}
+
 namespace bromesh::api {
 
 /// Mounts `Mesh`, `MeshBVH`, `ProgressiveMesh`, and `bro.mesh` in the current Bronze realm.
@@ -34,6 +38,7 @@ bromesh::MeshData* meshDataOfMut(bronze::Value v);
 const bromesh::SkinData* skinDataOf(bronze::Value v);
 const bromesh::Skeleton* skeletonOf(bronze::Value v);
 const bromesh::Animation* animationOf(bronze::Value v);
+bromesh::SdfGraph* sdfGraphOf(bronze::Value v);
 
 /// How a path handed to the file loaders and savers (`Mesh.loadOBJ`,
 /// `mesh.saveGLTF`, ...) becomes a filesystem path. Unset, the path is used
