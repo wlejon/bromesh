@@ -833,8 +833,8 @@ void initMeshBvh(HostClass& cls) {
         auto* m = unwrapMesh(a[0]);
         if (!m) {
             auto* b = unwrapBVH(a[0]);
-            if (b) return ev::throwTypeError("expected a __bro_native.mesh.Mesh handle, got a __bro_native.mesh.MeshBVH handle");
-            return ev::throwTypeError("expected a __bro_native.mesh.Mesh handle, got an ordinary object");
+            if (b) return ev::throwTypeError("expected a bro.mesh.Mesh handle, got a bro.mesh.MeshBVH handle");
+            return ev::throwTypeError("expected a bro.mesh.Mesh handle, got an ordinary object");
         }
         int leafSize = 8;
         if (!countArg(a, 1, "MeshBVH: leafSize", 1, kMaxInt32, leafSize)) return ev::undefined();

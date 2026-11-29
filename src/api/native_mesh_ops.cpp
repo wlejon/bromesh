@@ -44,7 +44,7 @@ void initMeshOps(ObjectBuilder& proto, HostClass& cls) {
         auto* m = unwrapMesh(self);
         if (!m) {
             auto* b = unwrapBVH(self);
-            if (b) return ev::throwTypeError("expected a __bro_native.mesh.Mesh handle, got a __bro_native.mesh.MeshBVH handle");
+            if (b) return ev::throwTypeError("expected a bro.mesh.Mesh handle, got a bro.mesh.MeshBVH handle");
             return ev::throwTypeError("Mesh.computeNormals: not a Mesh instance");
         }
         bromesh::computeNormals(m->mesh);
@@ -569,7 +569,7 @@ void initMeshOps(ObjectBuilder& proto, HostClass& cls) {
                     Value elem = ev::getElement(a[0], static_cast<uint32_t>(i));
                     auto* m = unwrapMesh(elem);
                     if (!m) {
-                        return ev::throwTypeError("expected a __bro_native.mesh.Mesh handle, got a " + std::string(ev::isObject(elem) ? "wrong object" : "non-object"));
+                        return ev::throwTypeError("expected a bro.mesh.Mesh handle, got a " + std::string(ev::isObject(elem) ? "wrong object" : "non-object"));
                     }
                     meshes.push_back(m->mesh);
                 }
@@ -577,7 +577,7 @@ void initMeshOps(ObjectBuilder& proto, HostClass& cls) {
                 for (size_t i = 0; i < a.size(); ++i) {
                     auto* m = unwrapMesh(a[i]);
                     if (!m) {
-                        return ev::throwTypeError("expected a __bro_native.mesh.Mesh handle, got a " + std::string(ev::isObject(a[i]) ? "wrong object" : "non-object"));
+                        return ev::throwTypeError("expected a bro.mesh.Mesh handle, got a " + std::string(ev::isObject(a[i]) ? "wrong object" : "non-object"));
                     }
                     meshes.push_back(m->mesh);
                 }
