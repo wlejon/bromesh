@@ -34,7 +34,7 @@ All mesh algorithms operate on `bromesh::MeshData` (flat position, normal, UV, c
 
 ## Highlights
 
-- **Generation & extraction**: primitives, sweeps/tubes/triangulation, voxel greedy meshing, procedural foliage/branches, point-cloud reconstruction, and marching cubes / surface nets / dual contouring / transvoxel isosurfaces.
+- **Generation & extraction**: primitives, `lathe` surfaces of revolution, sweeps/tubes/triangulation, voxel greedy meshing & GPU-ready `VoxelDag`, procedural foliage/clumps/branches, point-cloud reconstruction, and marching cubes / surface nets / dual contouring / transvoxel isosurfaces.
 - **Editing & geometry processing**: `PolyMesh` half-edge N-gon editing, Loop/Catmull-Clark/midpoint subdivision, Laplacian/Taubin smoothing, isotropic remeshing, quadric simplification, shrinkwrap, and manifold CSG booleans.
 - **UVs, optimization & baking**: projections, `xatlas` unwrapping/packing, `meshoptimizer` cache/fetch/overdraw/meshlets/progressive LOD, and vertex/texture baking (AO, curvature, thickness, normal/position maps, high→low transfer).
 - **Rigging, skinning & animation**: auto-rigging (bone heat, BBW/OSQP, voxel-bind), morph targets, weight transfer, pose blending, two-bone/FABRIK/look-at IK, Rigify/Mixamo retargeting, and procedural gaits.

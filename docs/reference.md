@@ -13,11 +13,11 @@ Complete catalog of algorithms, data layouts, I/O formats, and third-party depen
 
 | Category | Algorithms |
 |---|---|
-| **Isosurface** | Marching cubes, surface nets, dual contouring (QEF), transvoxel (seamless LOD); `brass` compiles SDF graphs to native code |
-| **Voxel** | Greedy meshing with palette colors |
+| **Isosurface** | Marching cubes, surface nets, dual contouring (QEF), transvoxel (seamless LOD); `SdfGraph` Brass JIT (`isosurface/jit/`) with macro-block interval pruning, forward-mode symbolic auto-diff contact queries, `mir_mesh_kernels` (CPU SIMD + Vulkan compute SDF grid and vertex transform kernels), and SPIR-V / PTX / Metal MSL codegen |
+| **Voxel** | Greedy meshing with palette colors, `VoxelChunk`, and GPU-ready `VoxelDag` (`voxel/voxel_dag.h`: 2x2x2 octree DAG with 4x4x4 bricks, cyclic animation clips, and mesh/SDF voxelization) |
 | **Primitives** | Box, sphere, cylinder, capsule, plane, torus, heightmap grid; parametric: geodesic sphere, Platonic solids, cone, disc, rock, blob (rock + scale + translate) |
-| **Sweep / extrusion** | Sweep a 2D profile along a 3D path (parallel-transport frames, per-ring scale/twist, mitered joints), circular `tube`, cubic-bézier sweep; triangulate 2D/planar-3D polygons (with holes, via manifold) |
-| **Procedural** | Foliage cards (leaf/petal, flower, blade strip), space-colonization branch trees + pipe-model thickening, L-system turtle geometry, leaf scatter, obstacle/capsule fields (the surface `broflora` composes) |
+| **Sweep / extrusion / lathe** | Sweep a 2D profile along a 3D path (parallel-transport frames, per-ring scale/twist, mitered joints), circular `tube`, cubic-bézier sweep, `lathe` surfaces of revolution (`manipulation/lathe.h`), and 2D/planar-3D polygon triangulation (with holes, via manifold) |
+| **Procedural** | Foliage cards (leaf/petal, flower, blade strip), space-colonization branch trees + pipe-model thickening, L-system turtle geometry, branch-driven `leaf_scatter`, deterministic multi-lobe `leaf_clumps` (`procedural/leaf_clumps.h`, hash-matched to GPU scatter), obstacle/capsule fields (the surface `broflora` composes) |
 | **Reconstruction** | Point cloud to mesh via implicit surface estimation + marching cubes |
 
 ### Editing, Processing & Optimization
@@ -45,7 +45,7 @@ Complete catalog of algorithms, data layouts, I/O formats, and third-party depen
 
 | Category | Algorithms |
 |---|---|
-| **Analysis** | Bounding box, manifold check, volume, surface area, triangle areas, convex decomposition (V-HACD), convex hull, surface sampling, self-intersection detection |
+| **Analysis** | Bounding box, manifold check, volume, surface area, triangle areas, convex decomposition (V-HACD), convex hull, surface sampling, self-intersection detection, and `generateSDF` (`analysis/sdf.h`: BVH + ray-parity closed-mesh signed distance field volume) |
 | **Queries** | Raycast (closest/all/test), closest point on surface, mesh-mesh intersection test |
 | **Baking** | Ambient occlusion, mean curvature, thickness (to vertex colors or UV-space textures); world-space normal maps, position maps; high-poly → low-poly transfer of tangent-space normals and AO |
 | **Gaussian splats** | `GaussianSplatCloud` (SoA positions/scales/rotations/opacities/SH, degrees 0–3), 3DGS `.ply` read/write with activation on load and inverse on save, affine transform/translate/scale, opacity/crop/scale filtering, heterogeneous cloud merging, mesh surface to splats |
@@ -56,7 +56,8 @@ Complete catalog of algorithms, data layouts, I/O formats, and third-party depen
 Every dependency is declared with `bro_dependency()` (`cmake/bro_deps.cmake`) or vendored under `third_party/`. Resolution checks an existing CMake target first, then a sibling working tree (`../bromath`, `../bronze`, …), then fetches at configure time (`-DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>` overrides any path).
 
 - **[bromath](https://github.com/wlejon/bromath)** — the single required sibling library (header-only Vec/Quat/Mat, AABB, curves, easing, `SpatialHash3D`).
-- **[bronze](https://github.com/wlejon/bronze) & [brass](https://github.com/wlejon/brass)** — compiled inside `bromesh`'s build tree so the JavaScript binding matches the host's bronze ABI; `brass` also JIT-compiles SDF graphs. Pass `-DBROMESH_ENABLE_API=OFF` to skip the binding itself.
+- **[bronze](https://github.com/wlejon/bronze) & [brass](https://github.com/wlejon/brass)** — compiled inside `bromesh`'s build tree so the JavaScript binding matches the host's bronze ABI; `brass` also JIT-compiles `SdfGraph` and `mir_mesh_kernels` (`BROMESH_HAS_BRASS_JIT`). Pass `-DBROMESH_ENABLE_API=OFF` to skip the binding itself, or `-DBROMESH_TESTS=OFF` to skip building tests in standalone builds.
+- **OpenMP (optional)** — auto-detected via `find_package(OpenMP QUIET)` to parallelize hot procedural/mesh loops; absent OpenMP, pragmas are ignored and loops run serially.
 
 Third-party libraries (`draco` and `par_shapes` are vendored in tree; the rest are fetched at pinned commits):
 

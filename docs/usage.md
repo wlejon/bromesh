@@ -34,6 +34,7 @@ TypedArray transfer.
 - [Convex decomposition](#convex-decomposition)
 - [PLY and FBX I/O](#ply-and-fbx-io)
 - [Gaussian splats](#gaussian-splats)
+- [Draco mesh compression](#draco-mesh-compression)
 
 ## Basics
 
