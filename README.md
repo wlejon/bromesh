@@ -8,7 +8,7 @@ A C++20 static library for CPU mesh generation, editing, rigging, animation, bak
 
 `bromesh` is part of the [bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md): [bro](https://github.com/wlejon/bro) exposes it as `bro.mesh` and `bro.rigging` via `src/api/` (`bromesh_api`), and [broflora](https://github.com/wlejon/broflora) builds plant geometry on top of it.
 
-It depends on [bromath](https://github.com/wlejon/bromath), plus [bronze](https://github.com/wlejon/bronze) and [brass](https://github.com/wlejon/brass) for the JS binding and JIT-compiled SDF graphs. Everything runs on the CPU on Windows, Linux, and macOS.
+It depends on [bromath](https://github.com/wlejon/bromath), plus [bronze](https://github.com/wlejon/bronze) and [brass](https://github.com/wlejon/brass) for the JS binding and JIT-compiled SDF graphs. All core mesh algorithms run on the CPU on Windows, Linux, and macOS (with optional Brass MIR GPU kernel codegen and Vulkan compute dispatch for SDF grids and vertex transforms).
 
 ## Quick Start
 
