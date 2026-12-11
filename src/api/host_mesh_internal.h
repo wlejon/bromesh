@@ -475,6 +475,7 @@ void ensureRiggingClassesInstalled();
 void initMeshCore(ObjectBuilder& proto, HostClass& cls);
 void initMeshOps(ObjectBuilder& proto, HostClass& cls);
 void initMeshAnalysis(ObjectBuilder& proto, HostClass& cls);
+void initMeshIsosurface(HostClass& cls);
 
 void initMeshPlants(HostClass& cls);
 void initMeshIo(ObjectBuilder& proto, HostClass& cls);

@@ -158,24 +158,29 @@ bromesh::LocomotionParams locomotionParamsFromValue(Value in) {
 // A bone given as a plain object: name, parent, localT|translation,
 // localR|rotation, localS|scale, inverseBind|inverseBindMatrix. Every field is
 // read right before it is converted, with the object rooted across them.
-void readBoneObject(Value in, bromesh::Bone& b) {
+void readBoneObject(Value in, bromesh::Bone& b, bool* hasExplicitInvBind = nullptr) {
     Rooted o(in);
     auto either = [&](const char* k1, const char* k2) {
         Value v = ev::getProperty(o, k1);
         return ev::isUndefined(v) ? ev::getProperty(o, k2) : v;
     };
-    auto floats = [&](const char* k1, const char* k2, float* dst, size_t n) {
+    auto floats = [&](const char* k1, const char* k2, float* dst, size_t n) -> bool {
         Value v = either(k1, k2);
-        if (ev::isUndefined(v)) return;
+        if (ev::isUndefined(v)) return false;
         std::vector<float> f = toFloatVector(v);
-        if (f.size() >= n) std::copy(f.begin(), f.begin() + n, dst);
+        if (f.size() >= n) {
+            std::copy(f.begin(), f.begin() + n, dst);
+            return true;
+        }
+        return false;
     };
     if (Value v = ev::getProperty(o, "name"); ev::isString(v)) b.name = ev::toUtf8(v);
     if (Value v = ev::getProperty(o, "parent"); ev::isNumber(v)) b.parent = satInt(ev::toDouble(v));
     floats("localT", "translation", b.localT, 3);
     floats("localR", "rotation", b.localR, 4);
     floats("localS", "scale", b.localS, 3);
-    floats("inverseBind", "inverseBindMatrix", b.inverseBind, 16);
+    bool gotInv = floats("inverseBind", "inverseBindMatrix", b.inverseBind, 16);
+    if (hasExplicitInvBind) *hasExplicitInvBind = gotInv;
 }
 
 } // namespace
@@ -322,6 +327,16 @@ void initRiggingCore(HostClass& skinCls, HostClass& skelCls, HostClass& jointCls
         return wrapSkinData(res);
     }, 4, "transfer"));
 
+    skinCls.setStatic("compute", hostFunction([](Value, std::span<const Value> a) -> Value {
+        if (a.size() < 2) return ev::throwTypeError("SkinData.compute: mesh and skeleton required");
+        auto* m = unwrapMesh(a[0]);
+        auto* sk = unwrapSkeleton(a[1]);
+        if (!m || !sk) return ev::throwTypeError("SkinData.compute: mesh and skeleton handles required");
+        bromesh::WeightingOptions wopts = weightingOptionsFromObject(a.size() > 2 ? a[2] : ev::undefined());
+        auto res = bromesh::computeSkinWeights(m->mesh, sk->skeleton, wopts);
+        return wrapSkinData(std::move(res.skin));
+    }, 3, "compute"));
+
     // =========================================================================
     // Joint Class
     // =========================================================================
@@ -405,13 +420,17 @@ void initRiggingCore(HostClass& skinCls, HostClass& skelCls, HostClass& jointCls
                 size_t n = 0;
                 if (!listLength(ev::getProperty(bones, "length"), "Skeleton: bones", n)) return ev::undefined();
                 h->skeleton.bones.reserve(n);
+                std::vector<uint8_t> needsInvBind(n, 0);
+                bool anyNeedsInvBind = false;
                 for (size_t i = 0; i < n; ++i) {
                     Value bVal = ev::getElement(bones, static_cast<uint32_t>(i));
                     bromesh::Bone b;
                     if (auto* j = unwrapJoint(bVal)) {
                         b = j->bone;
                     } else if (ev::isObject(bVal)) {
-                        readBoneObject(bVal, b);
+                        bool hasInv = false;
+                        readBoneObject(bVal, b, &hasInv);
+                        if (!hasInv) { needsInvBind[i] = 1; anyNeedsInvBind = true; }
                     }
                     h->skeleton.bones.push_back(b);
                 }
@@ -424,6 +443,9 @@ void initRiggingCore(HostClass& skinCls, HostClass& skelCls, HostClass& jointCls
                                                    std::to_string(p) + ", out of range for " +
                                                    std::to_string(n) + " bones");
                     }
+                }
+                if (anyNeedsInvBind) {
+                    bromesh::computeInverseBindMatrices(h->skeleton, &needsInvBind);
                 }
             }
 
@@ -784,6 +806,26 @@ void initRiggingCore(HostClass& skinCls, HostClass& skelCls, HostClass& jointCls
         return wrapAnimation(std::move(anim));
     });
 
+    bindRigStatic("computeWeights", 3, [](Value, std::span<const Value> a) -> Value {
+        if (a.size() < 2) return ev::throwTypeError("Rig.computeWeights: mesh and skeleton required");
+        auto* m = unwrapMesh(a[0]);
+        auto* sk = unwrapSkeleton(a[1]);
+        if (!m || !sk) return ev::throwTypeError("Rig.computeWeights: mesh and skeleton handles required");
+        bromesh::WeightingOptions wopts = weightingOptionsFromObject(a.size() > 2 ? a[2] : ev::undefined());
+        auto res = bromesh::computeSkinWeights(m->mesh, sk->skeleton, wopts);
+        ObjectBuilder obj;
+        {
+            ev::Persistent skin(wrapSkinData(std::move(res.skin)));
+            obj.set("skin", skin.get());
+        }
+        obj.set("methodUsed", res.methodUsed == bromesh::WeightingMethod::BBW ? "bbw" :
+                              res.methodUsed == bromesh::WeightingMethod::BoneHeat ? "boneHeat" : "voxelBind");
+        obj.set("warnings", hostArrayOf(res.warnings.size(), [&](size_t i) {
+            return ev::fromUtf8(res.warnings[i]);
+        }));
+        return obj.build();
+    });
+
     bindRigStatic("transferWeights", 3, [](Value, std::span<const Value> a) -> Value {
         return callMethod(g_skinDataClass.constructor(), "transfer", a);
     });
@@ -875,17 +917,6 @@ void initRiggingCore(HostClass& skinCls, HostClass& skelCls, HostClass& jointCls
             uint8_t material = 0;
             if (!countArg(a, 0, "VoxelChunk.fill: material", 0, 255, material)) return ev::undefined();
             v->chunk->fill(material);
-            return self;
-        });
-
-        proto.def("markDirty", 0, [](Value self, std::span<const Value>) -> Value {
-            auto* v = unwrapVoxelChunk(self);
-            if (v && v->chunk) v->chunk->markDirty();
-            return self;
-        });
-        proto.def("clearDirty", 0, [](Value self, std::span<const Value>) -> Value {
-            auto* v = unwrapVoxelChunk(self);
-            if (v && v->chunk) v->chunk->clearDirty();
             return self;
         });
 

@@ -1,4 +1,5 @@
 #include "bromesh/rigging/auto_rig.h"
+#include "bromesh/animation/pose.h"
 #include "bromesh/rigging/bbw.h"
 #include "bromesh/rigging/bone_heat.h"
 #include "bromesh/rigging/skeleton_fit.h"
@@ -85,16 +86,15 @@ bool weightingProducedOrphanedNonLeafBones(const Skeleton& skel,
     return false;
 }
 
-AutoRigResult runAutoRig(const MeshData& mesh,
-                         const RigSpec& spec,
-                         const Landmarks& landmarks,
-                         const WeightingOptions& wopts) {
-    AutoRigResult r;
-    r.missingLandmarks = bromesh::missingLandmarks(spec, landmarks);
-    r.skeleton = fitSkeleton(spec, landmarks, mesh);
+SkinWeightResult runComputeSkinWeights(const MeshData& mesh,
+                                       const Skeleton& skeleton,
+                                       const WeightingOptions& wopts) {
+    SkinWeightResult r;
+    Skeleton resolved = skeleton;
+    ensureInverseBindMatrices(resolved);
 
-    for (size_t i = 0; i < r.skeleton.bones.size(); ++i) {
-        const auto& b = r.skeleton.bones[i];
+    for (size_t i = 0; i < resolved.bones.size(); ++i) {
+        const auto& b = resolved.bones[i];
         float tx = b.localT[0], ty = b.localT[1], tz = b.localT[2];
         float lenSq = tx*tx + ty*ty + tz*tz;
         if (b.parent >= 0 && lenSq < 1e-10f) {
@@ -102,7 +102,7 @@ AutoRigResult runAutoRig(const MeshData& mesh,
         }
     }
 
-    r.skin = dispatchWeighting(mesh, r.skeleton, wopts, r.methodUsed);
+    r.skin = dispatchWeighting(mesh, resolved, wopts, r.methodUsed);
 
     // If Auto picked BoneHeat/BBW and it orphaned interior bones, retry with
     // VoxelBind. Only triggered for Auto — if the caller explicitly asked for
@@ -110,14 +110,14 @@ AutoRigResult runAutoRig(const MeshData& mesh,
     if (wopts.method == WeightingMethod::Auto &&
         r.methodUsed != WeightingMethod::VoxelBind) {
         size_t stride = countInfluences(wopts, r.methodUsed);
-        if (weightingProducedOrphanedNonLeafBones(r.skeleton, r.skin, stride)) {
+        if (weightingProducedOrphanedNonLeafBones(resolved, r.skin, stride)) {
             r.warnings.push_back(
                 std::string("weighting fallback: ") +
                 weightingMethodName(r.methodUsed) +
                 " orphaned non-leaf bones; retrying with voxel");
             WeightingOptions retry = wopts;
             retry.method = WeightingMethod::VoxelBind;
-            r.skin = dispatchWeighting(mesh, r.skeleton, retry, r.methodUsed);
+            r.skin = dispatchWeighting(mesh, resolved, retry, r.methodUsed);
         }
     }
 
@@ -144,7 +144,28 @@ AutoRigResult runAutoRig(const MeshData& mesh,
     return r;
 }
 
+AutoRigResult runAutoRig(const MeshData& mesh,
+                         const RigSpec& spec,
+                         const Landmarks& landmarks,
+                         const WeightingOptions& wopts) {
+    AutoRigResult r;
+    r.missingLandmarks = bromesh::missingLandmarks(spec, landmarks);
+    r.skeleton = fitSkeleton(spec, landmarks, mesh);
+
+    SkinWeightResult wr = runComputeSkinWeights(mesh, r.skeleton, wopts);
+    r.skin       = std::move(wr.skin);
+    r.methodUsed = wr.methodUsed;
+    r.warnings   = std::move(wr.warnings);
+    return r;
+}
+
 } // namespace
+
+SkinWeightResult computeSkinWeights(const MeshData& mesh,
+                                    const Skeleton& skeleton,
+                                    const WeightingOptions& wopts) {
+    return runComputeSkinWeights(mesh, skeleton, wopts);
+}
 
 AutoRigResult autoRig(const MeshData& mesh,
                       const RigSpec& spec,

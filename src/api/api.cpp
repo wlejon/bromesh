@@ -102,7 +102,7 @@ Value makeRiggingNamespace() {
 
     const char* rigMethods[] = {
         "specFromFile", "detectHumanoid", "detectLandmarks", "detectQuadruped",
-        "missingLandmarks", "fitSkeleton", "autoRig", "transferWeights"
+        "missingLandmarks", "fitSkeleton", "autoRig", "computeWeights", "transferWeights"
     };
     for (const char* m : rigMethods) {
         // Re-read the constructor from its root each round (ns.set allocates).

@@ -90,6 +90,19 @@ void computeSkinningMatrices(const Skeleton& skeleton,
                              const Pose& pose,
                              std::vector<float>& outSkinning);
 
+/// Compute `bone.inverseBind = inverse(worldBind(bone))` from the skeleton's
+/// bind hierarchy (`localT`, `localR`, `localS`, `rootTransform`).
+/// If `onlyBones` is non-null, only indices where `(*onlyBones)[i] != 0` are
+/// overwritten; otherwise all bones are updated.
+void computeInverseBindMatrices(Skeleton& skeleton,
+                                const std::vector<uint8_t>* onlyBones = nullptr);
+
+/// If every bone in `skeleton` still has an identity `inverseBind` while at
+/// least one bone has a non-identity bind transform (`localT`/`localR`/`localS`),
+/// populates all `inverseBind` matrices from the bind hierarchy. Safe to call
+/// on already-initialized skeletons (no-op).
+void ensureInverseBindMatrices(Skeleton& skeleton);
+
 /// Compute the world-space transform of a named socket given a pose.
 /// Returns nullopt if not found. Matrix is 16 floats column-major.
 std::optional<std::array<float, 16>> socketWorldMatrix(const Skeleton& skeleton,

@@ -10,6 +10,22 @@
 
 namespace bromesh {
 
+struct SkinWeightResult {
+    SkinData                 skin;
+    WeightingMethod          methodUsed = WeightingMethod::Auto; // resolved method (never Auto on return)
+    std::vector<std::string> warnings;
+};
+
+/// Compute skin weights directly for an arbitrary pre-built `Skeleton`
+/// (procedural creatures, custom hierarchies, imported rigs) without
+/// requiring a `RigSpec` or landmarks. Automatically populates `inverseBind`
+/// from the bind hierarchy if omitted, runs method selection / orphan-bone
+/// fallback (for `WeightingMethod::Auto`), Laplacian smoothing, and weight
+/// pruning identically to `autoRig`.
+SkinWeightResult computeSkinWeights(const MeshData& mesh,
+                                    const Skeleton& skeleton,
+                                    const WeightingOptions& wopts = {});
+
 struct AutoRigResult {
     Skeleton skeleton;
     SkinData skin;

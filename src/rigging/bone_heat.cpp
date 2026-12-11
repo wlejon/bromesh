@@ -188,10 +188,11 @@ SkinData boneHeatWeights(const MeshData& mesh,
     double strength = (double)opts.heatStrength;
     for (size_t v = 0; v < nVerts; ++v) {
         double d = nearestDist[v];
-        // Avoid blowup near-zero distances; also avoid underflow for far-away
-        // verts by anchoring to refDist.
-        double dsq = d * d + 1e-8 * refDist * refDist;
-        heatDiag[v] = strength * (refDist * refDist) / dsq;
+        // Scale-invariant Baran & Popovic (2007) heat weight: H_v = c / d_v^2
+        // has units 1/length^2 so mass[v] * H_v is dimensionless like -L,
+        // giving a natural geodesic joint blend length of ~R_limb / sqrt(c).
+        double dsq = d * d + 1e-4 * refDist * refDist;
+        heatDiag[v] = strength / dsq;
     }
     for (int i = 0; i < Asys.rows; ++i) {
         int bs = Asys.rowStart[i], es = Asys.rowStart[i + 1];

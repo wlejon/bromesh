@@ -19,6 +19,7 @@ add_executable(bromesh_test
     test_animation.cpp
     test_rigging.cpp
     test_rigging_multiped.cpp
+    test_compute_weights_isosurface.cpp
     test_procedural.cpp
     test_coverage.cpp
     test_coverage2.cpp

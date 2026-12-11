@@ -505,6 +505,7 @@ void ensureMeshClassesInstalled() {
         initMeshCore(proto, g_meshClass);
         initMeshOps(proto, g_meshClass);
         initMeshAnalysis(proto, g_meshClass);
+        initMeshIsosurface(g_meshClass);
         initMeshPlants(g_meshClass);
         initMeshIo(proto, g_meshClass);
         initMeshSdf(proto, g_meshClass);

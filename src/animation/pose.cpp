@@ -315,6 +315,74 @@ void computeSkinningMatrices(const Skeleton& skeleton, const Pose& pose,
     }
 }
 
+static void invertMat4(const float* m, float* out) {
+    double a[16], inv[16];
+    for (int i = 0; i < 16; ++i) a[i] = static_cast<double>(m[i]);
+    inv[0]  =  a[5]*a[10]*a[15] - a[5]*a[11]*a[14] - a[9]*a[6]*a[15] + a[9]*a[7]*a[14] + a[13]*a[6]*a[11] - a[13]*a[7]*a[10];
+    inv[4]  = -a[4]*a[10]*a[15] + a[4]*a[11]*a[14] + a[8]*a[6]*a[15] - a[8]*a[7]*a[14] - a[12]*a[6]*a[11] + a[12]*a[7]*a[10];
+    inv[8]  =  a[4]*a[9]*a[15]  - a[4]*a[11]*a[13] - a[8]*a[5]*a[15] + a[8]*a[7]*a[13] + a[12]*a[5]*a[11] - a[12]*a[7]*a[9];
+    inv[12] = -a[4]*a[9]*a[14]  + a[4]*a[10]*a[13] + a[8]*a[5]*a[14] - a[8]*a[6]*a[13] - a[12]*a[5]*a[10] + a[12]*a[6]*a[9];
+    inv[1]  = -a[1]*a[10]*a[15] + a[1]*a[11]*a[14] + a[9]*a[2]*a[15] - a[9]*a[3]*a[14] - a[13]*a[2]*a[11] + a[13]*a[3]*a[10];
+    inv[5]  =  a[0]*a[10]*a[15] - a[0]*a[11]*a[14] - a[8]*a[2]*a[15] + a[8]*a[3]*a[14] + a[12]*a[2]*a[11] - a[12]*a[3]*a[10];
+    inv[9]  = -a[0]*a[9]*a[15]  + a[0]*a[11]*a[13] + a[8]*a[1]*a[15] - a[8]*a[3]*a[13] - a[12]*a[1]*a[11] + a[12]*a[3]*a[9];
+    inv[13] =  a[0]*a[9]*a[14]  - a[0]*a[10]*a[13] - a[8]*a[1]*a[14] + a[8]*a[2]*a[13] + a[12]*a[1]*a[10] - a[12]*a[2]*a[9];
+    inv[2]  =  a[1]*a[6]*a[15]  - a[1]*a[7]*a[14]  - a[5]*a[2]*a[15] + a[5]*a[3]*a[14] + a[13]*a[2]*a[7]  - a[13]*a[3]*a[6];
+    inv[6]  = -a[0]*a[6]*a[15]  + a[0]*a[7]*a[14]  + a[4]*a[2]*a[15] - a[4]*a[3]*a[14] - a[12]*a[2]*a[7]  + a[12]*a[3]*a[6];
+    inv[10] =  a[0]*a[5]*a[15]  - a[0]*a[7]*a[13]  - a[4]*a[1]*a[15] + a[4]*a[3]*a[13] + a[12]*a[1]*a[7]  - a[12]*a[3]*a[5];
+    inv[14] = -a[0]*a[5]*a[14]  + a[0]*a[6]*a[13]  + a[4]*a[1]*a[14] - a[4]*a[2]*a[13] - a[12]*a[1]*a[6]  + a[12]*a[2]*a[5];
+    inv[3]  = -a[1]*a[6]*a[11]  + a[1]*a[7]*a[10]  + a[5]*a[2]*a[11] - a[5]*a[3]*a[10] - a[9]*a[2]*a[7]   + a[9]*a[3]*a[6];
+    inv[7]  =  a[0]*a[6]*a[11]  - a[0]*a[7]*a[10]  - a[4]*a[2]*a[11] + a[4]*a[3]*a[10] + a[8]*a[2]*a[7]   - a[8]*a[3]*a[6];
+    inv[11] = -a[0]*a[5]*a[11]  + a[0]*a[7]*a[9]   + a[4]*a[1]*a[11] - a[4]*a[3]*a[9]  - a[8]*a[1]*a[7]   + a[8]*a[3]*a[5];
+    inv[15] =  a[0]*a[5]*a[10]  - a[0]*a[6]*a[9]   - a[4]*a[1]*a[10] + a[4]*a[2]*a[9]  + a[8]*a[1]*a[6]   - a[8]*a[2]*a[5];
+    double det = a[0]*inv[0] + a[1]*inv[4] + a[2]*inv[8] + a[3]*inv[12];
+    if (std::fabs(det) < 1e-20) {
+        for (int i = 0; i < 16; ++i) out[i] = (i % 5 == 0) ? 1.0f : 0.0f;
+        return;
+    }
+    double id = 1.0 / det;
+    for (int i = 0; i < 16; ++i) out[i] = static_cast<float>(inv[i] * id);
+}
+
+static bool isIdentityMat4(const float* m) {
+    for (int i = 0; i < 16; ++i) {
+        float want = (i % 5 == 0) ? 1.0f : 0.0f;
+        if (std::fabs(m[i] - want) > 1e-6f) return false;
+    }
+    return true;
+}
+
+void computeInverseBindMatrices(Skeleton& skeleton,
+                                const std::vector<uint8_t>* onlyBones) {
+    const size_t n = skeleton.bones.size();
+    if (n == 0) return;
+    Pose bp = bindPose(skeleton);
+    std::vector<float> world;
+    computeWorldMatrices(skeleton, bp, world);
+    for (size_t i = 0; i < n; ++i) {
+        if (onlyBones && i < onlyBones->size() && !(*onlyBones)[i]) continue;
+        invertMat4(&world[i * 16], skeleton.bones[i].inverseBind);
+    }
+}
+
+void ensureInverseBindMatrices(Skeleton& skeleton) {
+    const size_t n = skeleton.bones.size();
+    if (n == 0) return;
+    bool anyNonIdentityTransform = !isIdentityMat4(skeleton.rootTransform);
+    for (size_t i = 0; i < n; ++i) {
+        const auto& b = skeleton.bones[i];
+        if (!isIdentityMat4(b.inverseBind)) return; // caller already populated inverseBind
+        if (std::fabs(b.localT[0]) > 1e-6f || std::fabs(b.localT[1]) > 1e-6f || std::fabs(b.localT[2]) > 1e-6f ||
+            std::fabs(b.localR[0]) > 1e-6f || std::fabs(b.localR[1]) > 1e-6f || std::fabs(b.localR[2]) > 1e-6f ||
+            std::fabs(b.localR[3] - 1.0f) > 1e-6f ||
+            std::fabs(b.localS[0] - 1.0f) > 1e-6f || std::fabs(b.localS[1] - 1.0f) > 1e-6f || std::fabs(b.localS[2] - 1.0f) > 1e-6f) {
+            anyNonIdentityTransform = true;
+        }
+    }
+    if (anyNonIdentityTransform) {
+        computeInverseBindMatrices(skeleton);
+    }
+}
+
 std::optional<std::array<float, 16>> socketWorldMatrix(const Skeleton& skeleton, const Pose& pose,
                                                       const std::string& socketName) {
     int si = skeleton.findSocket(socketName);
