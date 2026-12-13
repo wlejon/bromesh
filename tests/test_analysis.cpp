@@ -163,6 +163,26 @@ TEST(raycast_all_through_box) {
     }
 }
 
+// A thin ring 10 across with 96 segments: rays straight down onto the circle
+// hit it all the way round, including those exactly on the edges adjacent
+// segments share (every 5th of 240 here), which round outside both
+// triangles under some compilers' FMA contraction without the edge tolerance.
+TEST(raycast_shared_edges_do_not_leak) {
+    auto mesh = bromesh::torus(10.0f, 0.05f, 96, 12);
+    auto bvh = bromesh::MeshBVH::build(mesh);
+    const double kPi = 3.14159265358979323846;
+    const float dir[3] = {0, -1, 0};
+    int bruteMisses = 0, bvhMisses = 0;
+    for (int i = 0; i < 240; ++i) {
+        const double a = (i / 240.0) * kPi * 2.0;
+        const float origin[3] = {float(9.97 * std::cos(a)), 5.0f, float(9.97 * std::sin(a))};
+        if (!bromesh::raycast(mesh, origin, dir, 20.0f).hit) ++bruteMisses;
+        if (!bvh.raycast(mesh, origin, dir, 20.0f).hit) ++bvhMisses;
+    }
+    ASSERT(bruteMisses == 0, "raycast_shared_edges: brute-force raycast rounds the ring");
+    ASSERT(bvhMisses == 0, "raycast_shared_edges: BVH raycast rounds the ring");
+}
+
 TEST(raycast_test_fast) {
     auto mesh = bromesh::box(1.0f, 1.0f, 1.0f);
 

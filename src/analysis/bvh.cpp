@@ -50,7 +50,10 @@ inline void expandPoint(float dstMin[3], float dstMax[3], const float p[3])
 
 // Möller-Trumbore — returns true with (t, u, v) if the ray hits the triangle
 // at positive distance. u,v are the barycentric coords for v1,v2 (v0 weight
-// implicit = 1 - u - v).
+// implicit = 1 - u - v). The edge tests take a sliver of tolerance in
+// barycentric space, as bromesh::raycast's do: a ray exactly on an edge two
+// triangles share can round just outside both and slip between them.
+constexpr float kEdgeTolerance = 1e-4f;
 inline bool rayTriangle(
     const float* orig, const float* dir,
     const float* v0, const float* v1, const float* v2,
@@ -70,7 +73,7 @@ inline bool rayTriangle(
     float f = 1.0f / a;
     float s[3] = { orig[0] - v0[0], orig[1] - v0[1], orig[2] - v0[2] };
     u = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]);
-    if (u < 0.0f || u > 1.0f) return false;
+    if (u < -kEdgeTolerance || u > 1.0f + kEdgeTolerance) return false;
 
     float q[3] = {
         s[1] * e1[2] - s[2] * e1[1],
@@ -78,7 +81,7 @@ inline bool rayTriangle(
         s[0] * e1[1] - s[1] * e1[0]
     };
     v = f * (dir[0] * q[0] + dir[1] * q[1] + dir[2] * q[2]);
-    if (v < 0.0f || u + v > 1.0f) return false;
+    if (v < -kEdgeTolerance || u + v > 1.0f + kEdgeTolerance) return false;
 
     t = f * (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]);
     return t > 0.0f;
