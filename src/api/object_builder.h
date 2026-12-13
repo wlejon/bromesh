@@ -37,15 +37,16 @@ inline ev::NativeFn guardListRefusal(ev::NativeFn fn) {
         std::string outer = std::move(t_listRefusal);
         t_listRefusal.clear();
         Value r;
+        std::string mine;
         try {
             r = fn(self, args);
         } catch (...) {
-            std::string mine = std::move(t_listRefusal);
+            mine = std::move(t_listRefusal);
             t_listRefusal = std::move(outer);
-            if (!mine.empty()) return ev::throwRangeError(mine);
-            throw;
+            if (mine.empty()) throw;
         }
-        std::string mine = std::move(t_listRefusal);
+        if (!mine.empty()) return ev::throwRangeError(mine);
+        mine = std::move(t_listRefusal);
         t_listRefusal = std::move(outer);
         if (!mine.empty()) return ev::throwRangeError(mine);
         return r;

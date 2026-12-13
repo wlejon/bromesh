@@ -263,11 +263,13 @@ void initSdfGraph(HostClass& cls) {
                 return ev::throwTypeError("SDFGraph.customExpr: formula string or function required");
             }
             float lip = (a.size() > 1 && ev::isNumber(a[1])) ? finiteFloat(a[1], 1.0f) : 1.0f;
+            std::string errMsg;
             try {
                 return ev::fromDouble(h->graph.customExpr(expr, lip));
             } catch (const std::exception& e) {
-                return ev::throwRangeError(e.what());
+                errMsg = e.what();
             }
+            return ev::throwRangeError(errMsg);
         };
         proto.def("customExpr", 2, customExprFn);
         proto.def("customPrimitive", 2, customExprFn);
@@ -541,10 +543,14 @@ void initMeshSdf(ObjectBuilder&, HostClass& meshCls) {
         if (ev::isFunction(a[0])) {
             std::string expr;
             if (!extractCustomExprSource(a[0], expr)) return Extract::NoGraph;
+            std::string errMsg;
             try {
                 outGraph.customExpr(expr, 1.0f);
             } catch (const std::exception& e) {
-                ev::throwRangeError(e.what());
+                errMsg = e.what();
+            }
+            if (!errMsg.empty()) {
+                ev::throwRangeError(errMsg);
                 return Extract::Threw;
             }
             return parseMeshOptions(a.size() > 1 ? a[1] : ev::undefined(), outOpt) ? Extract::Ok : Extract::Threw;
@@ -585,10 +591,14 @@ void initMeshSdf(ObjectBuilder&, HostClass& meshCls) {
                     std::string expr;
                     if (!extractCustomExprSource(exprVal, expr)) return Extract::NoGraph;
                     float lip = finiteFloat(ev::getProperty(obj.get(), "lipschitzBound"), 1.0f);
+                    std::string errMsg;
                     try {
                         outGraph.customExpr(expr, lip);
                     } catch (const std::exception& e) {
-                        ev::throwRangeError(e.what());
+                        errMsg = e.what();
+                    }
+                    if (!errMsg.empty()) {
+                        ev::throwRangeError(errMsg);
                         return Extract::Threw;
                     }
                 }

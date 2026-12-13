@@ -5,6 +5,7 @@
 #include <brass/cache/artifact_cache.hpp>
 #include <brass/cache/native_module_cache.hpp>
 #include <brass/mir/gpu_opt.hpp>
+#include <brass/target/host_cpu.hpp>
 #endif
 
 #include <algorithm>
@@ -586,6 +587,7 @@ void build_sdf_bundle_module(Module& mod, const SdfGraph& graph, int root) {
 
 brass::cache::NativeOptions sdf_native_options() {
     brass::cache::NativeOptions opts;
+    opts.key_by_codegen = true;
     brass::target::ImportLibrary libm;
 #if defined(_WIN32)
     libm.library = "ucrtbase.dll";
@@ -628,10 +630,10 @@ CompiledSdfKernel JitSdfCompiler::compile(const SdfGraph& graph, int rootNode) {
             opts.enable_optimizations = true;
             opts.enable_sroa = true;
             opts.enable_bce = true;
-            opts.enable_smt_guard_elim = true;
-            opts.enable_superopt = true;
-            opts.enable_avx2 = true;
-            opts.enable_fma = true;
+            opts.enable_smt_guard_elim = false;
+            opts.enable_superopt = false;
+            opts.enable_avx2 = brass::host_has_avx2();
+            opts.enable_fma = brass::host_has_fma();
             opts.enable_vectorize = true;
             opts.enable_slp = true;
             opts.enable_fp_reassociation = true;
