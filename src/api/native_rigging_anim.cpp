@@ -613,6 +613,84 @@ void initRiggingMesh(HostClass& meshCls) {
         res.set("animationSkeleton", hostArrayOf(scene.animationSkeleton.size(), [&](size_t i) {
             return ev::fromDouble(static_cast<double>(scene.animationSkeleton[i]));
         }));
+        res.set("meshMaterial", hostArrayOf(scene.meshMaterial.size(), [&](size_t i) {
+            return ev::fromDouble(static_cast<double>(scene.meshMaterial[i]));
+        }));
+        res.set("meshName", hostArrayOf(scene.meshName.size(), [&](size_t i) {
+            return ev::fromUtf8(scene.meshName[i]);
+        }));
+        res.set("meshGltfIndex", hostArrayOf(scene.meshGltfIndex.size(), [&](size_t i) {
+            return ev::fromDouble(static_cast<double>(scene.meshGltfIndex[i]));
+        }));
+        res.set("meshNodeIndex", hostArrayOf(scene.meshNodeIndex.size(), [&](size_t i) {
+            return ev::fromDouble(static_cast<double>(scene.meshNodeIndex[i]));
+        }));
+        res.set("meshMorphTargets", hostArrayOf(scene.meshMorphTargets.size(), [&](size_t i) {
+            const auto& targets = scene.meshMorphTargets[i];
+            return hostArrayOf(targets.size(), [&](size_t ti) {
+                const auto& mt = targets[ti];
+                ObjectBuilder o;
+                o.set("name", ev::fromUtf8(mt.name));
+                o.set("deltaPositions", makeFloat32Array(mt.deltaPositions.data(), mt.deltaPositions.size()));
+                o.set("deltaNormals", makeFloat32Array(mt.deltaNormals.data(), mt.deltaNormals.size()));
+                return o.build();
+            });
+        }));
+        res.set("meshDefaultWeights", hostArrayOf(scene.meshDefaultWeights.size(), [&](size_t i) {
+            const auto& w = scene.meshDefaultWeights[i];
+            return makeFloat32Array(w.data(), w.size());
+        }));
+        res.set("skinJointNodes", hostArrayOf(scene.skinJointNodes.size(), [&](size_t i) {
+            const auto& jn = scene.skinJointNodes[i];
+            return hostArrayOf(jn.size(), [&](size_t k) {
+                return ev::fromDouble(static_cast<double>(jn[k]));
+            });
+        }));
+        res.set("materials", hostArrayOf(scene.materials.size(), [&](size_t i) {
+            const auto& m = scene.materials[i];
+            ObjectBuilder o;
+            o.set("name", ev::fromUtf8(m.name));
+            o.set("baseColorFactor", makeFloat32Array(m.baseColorFactor, 4));
+            o.set("metallicFactor", ev::fromDouble(m.metallicFactor));
+            o.set("roughnessFactor", ev::fromDouble(m.roughnessFactor));
+            o.set("emissiveFactor", makeFloat32Array(m.emissiveFactor, 3));
+            o.set("baseColorTexture", ev::fromDouble(static_cast<double>(m.baseColorTexture)));
+            o.set("metallicRoughnessTexture", ev::fromDouble(static_cast<double>(m.metallicRoughnessTexture)));
+            o.set("normalTexture", ev::fromDouble(static_cast<double>(m.normalTexture)));
+            o.set("occlusionTexture", ev::fromDouble(static_cast<double>(m.occlusionTexture)));
+            o.set("emissiveTexture", ev::fromDouble(static_cast<double>(m.emissiveTexture)));
+            o.set("alphaMode", ev::fromUtf8(m.alphaMode));
+            o.set("alphaCutoff", ev::fromDouble(m.alphaCutoff));
+            o.set("doubleSided", ev::fromBool(m.doubleSided));
+            o.set("unlit", ev::fromBool(m.unlit));
+            return o.build();
+        }));
+        res.set("images", hostArrayOf(scene.images.size(), [&](size_t i) {
+            const auto& img = scene.images[i];
+            ObjectBuilder o;
+            o.set("name", ev::fromUtf8(img.name));
+            o.set("mimeType", ev::fromUtf8(img.mimeType));
+            o.set("width", ev::fromDouble(static_cast<double>(img.width)));
+            o.set("height", ev::fromDouble(static_cast<double>(img.height)));
+            o.set("data", makeUint8Array(img.data.data(), img.data.size()));
+            return o.build();
+        }));
+        res.set("nodes", hostArrayOf(scene.nodes.size(), [&](size_t i) {
+            const auto& nd = scene.nodes[i];
+            ObjectBuilder o;
+            o.set("name", ev::fromUtf8(nd.name));
+            o.set("parent", ev::fromDouble(static_cast<double>(nd.parent)));
+            o.set("children", hostArrayOf(nd.children.size(), [&](size_t k) {
+                return ev::fromDouble(static_cast<double>(nd.children[k]));
+            }));
+            o.set("mesh", ev::fromDouble(static_cast<double>(nd.mesh)));
+            o.set("skin", ev::fromDouble(static_cast<double>(nd.skin)));
+            o.set("translation", makeFloat32Array(nd.translation, 3));
+            o.set("rotation", makeFloat32Array(nd.rotation, 4));
+            o.set("scale", makeFloat32Array(nd.scale, 3));
+            return o.build();
+        }));
+        res.set("rawJson", ev::fromUtf8(scene.rawJson));
         return res.build();
     }, 1, "loadGLTF"));
 #endif

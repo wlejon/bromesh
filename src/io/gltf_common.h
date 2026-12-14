@@ -147,19 +147,70 @@ inline bool accessorWalk(const tinygltf::Model& model, int accessorIdx, Accessor
 }
 
 // A vertex attribute as `outComps` floats per element, whatever its storage:
-// interleaved (byteStride) or tight, float or (normalized) integer. Missing
-// source components read 0 (the 4th of a VEC3 colour is left to the caller).
+// interleaved (byteStride) or tight, float or (normalized) integer, and
+// including glTF 2.0 sparse accessors (with or without a base bufferView).
+// Missing source components read 0 (the 4th of a VEC3 colour is left to the caller).
 inline bool readAccessorFloats(const tinygltf::Model& model, int accessorIdx,
                                int outComps, std::vector<float>& out) {
-    AccessorWalk w;
-    if (!accessorWalk(model, accessorIdx, w)) return false;
+    if (accessorIdx < 0 || accessorIdx >= static_cast<int>(model.accessors.size())) return false;
     const auto& a = model.accessors[accessorIdx];
-    out.assign(w.count * outComps, 0.0f);
-    const int n = std::min(w.comps, outComps);
-    for (size_t i = 0; i < w.count; ++i) {
-        const uint8_t* e = w.base + i * w.stride;
-        for (int c = 0; c < n; ++c)
-            out[i * outComps + c] = readComponentAsFloat(e + c * w.compSize, a.componentType, a.normalized);
+    const int compSize = tinygltf::GetComponentSizeInBytes(static_cast<uint32_t>(a.componentType));
+    const int comps = tinygltf::GetNumComponentsInType(static_cast<uint32_t>(a.type));
+    if (compSize <= 0 || comps <= 0) return false;
+    const int n = std::min(comps, outComps);
+
+    if (a.bufferView >= 0) {
+        AccessorWalk w;
+        if (!accessorWalk(model, accessorIdx, w)) return false;
+        out.assign(w.count * outComps, 0.0f);
+        for (size_t i = 0; i < w.count; ++i) {
+            const uint8_t* e = w.base + i * w.stride;
+            for (int c = 0; c < n; ++c)
+                out[i * outComps + c] = readComponentAsFloat(e + c * w.compSize, a.componentType, a.normalized);
+        }
+    } else if (a.sparse.isSparse) {
+        out.assign(a.count * outComps, 0.0f);
+    } else {
+        return false;
+    }
+
+    if (a.sparse.isSparse && a.sparse.count > 0) {
+        const auto& si = a.sparse.indices;
+        const auto& sv = a.sparse.values;
+        if (si.bufferView < 0 || si.bufferView >= static_cast<int>(model.bufferViews.size())) return false;
+        if (sv.bufferView < 0 || sv.bufferView >= static_cast<int>(model.bufferViews.size())) return false;
+        const auto& ibv = model.bufferViews[si.bufferView];
+        const auto& vbv = model.bufferViews[sv.bufferView];
+        if (ibv.buffer < 0 || ibv.buffer >= static_cast<int>(model.buffers.size())) return false;
+        if (vbv.buffer < 0 || vbv.buffer >= static_cast<int>(model.buffers.size())) return false;
+        const auto& ibuf = model.buffers[ibv.buffer].data;
+        const auto& vbuf = model.buffers[vbv.buffer].data;
+
+        const int idxCompSize = tinygltf::GetComponentSizeInBytes(static_cast<uint32_t>(si.componentType));
+        if (idxCompSize <= 0) return false;
+        const size_t idxStart = ibv.byteOffset + si.byteOffset;
+        const size_t valElemSize = static_cast<size_t>(compSize) * comps;
+        const size_t valStart = vbv.byteOffset + sv.byteOffset;
+        const size_t scount = static_cast<size_t>(a.sparse.count);
+        if (idxStart + scount * static_cast<size_t>(idxCompSize) > ibuf.size()) return false;
+        if (valStart + scount * valElemSize > vbuf.size()) return false;
+
+        for (size_t k = 0; k < scount; ++k) {
+            const uint8_t* ip = ibuf.data() + idxStart + k * static_cast<size_t>(idxCompSize);
+            size_t dstIdx = 0;
+            switch (si.componentType) {
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:  dstIdx = ip[0]; break;
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: { uint16_t u; std::memcpy(&u, ip, 2); dstIdx = u; break; }
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT:   { uint32_t u; std::memcpy(&u, ip, 4); dstIdx = u; break; }
+                default: continue;
+            }
+            if (dstIdx >= a.count) continue;
+            const uint8_t* vp = vbuf.data() + valStart + k * valElemSize;
+            for (int c = 0; c < n; ++c) {
+                out[dstIdx * outComps + c] = readComponentAsFloat(vp + c * static_cast<size_t>(compSize),
+                                                                  a.componentType, a.normalized);
+            }
+        }
     }
     return true;
 }

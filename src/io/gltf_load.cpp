@@ -1,5 +1,7 @@
 #include "gltf_common.h"
 
+#include <fstream>
+
 #if BROMESH_HAS_DRACO
 #include "bromesh/io/draco.h"
 #endif
@@ -9,6 +11,39 @@ namespace bromesh {
 #if !BROMESH_HAS_GLTF
 GltfScene loadGLTF(const std::string&) { return {}; }
 #else
+
+static bool readGltfRawHeader(const std::string& path, bool& isBinary, std::string& rawJson) {
+    isBinary = false;
+    rawJson.clear();
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return false;
+    uint8_t hdr[20] = {};
+    f.read(reinterpret_cast<char*>(hdr), 12);
+    if (f.gcount() >= 12 && hdr[0] == 'g' && hdr[1] == 'l' && hdr[2] == 'T' && hdr[3] == 'F') {
+        isBinary = true;
+        f.read(reinterpret_cast<char*>(hdr + 12), 8);
+        if (f.gcount() == 8) {
+            uint32_t chunkLen = 0, chunkType = 0;
+            std::memcpy(&chunkLen, hdr + 12, 4);
+            std::memcpy(&chunkType, hdr + 16, 4);
+            if (chunkType == 0x4E4F534Au && chunkLen > 0 && chunkLen < 64u * 1024u * 1024u) {
+                rawJson.resize(chunkLen);
+                f.read(rawJson.data(), static_cast<std::streamsize>(chunkLen));
+                if (static_cast<uint32_t>(f.gcount()) != chunkLen) rawJson.clear();
+            }
+        }
+        return true;
+    }
+    f.clear();
+    f.seekg(0, std::ios::end);
+    auto sz = f.tellg();
+    if (sz > 0 && sz < 64 * 1024 * 1024) {
+        f.seekg(0, std::ios::beg);
+        rawJson.resize(static_cast<size_t>(sz));
+        f.read(rawJson.data(), sz);
+    }
+    return true;
+}
 
 #if BROMESH_HAS_DRACO
 static bool extractDracoFloats(const DracoAttribute& attr, int targetComps, std::vector<float>& out) {
@@ -87,8 +122,12 @@ GltfScene loadGLTF(const std::string& path) {
     tinygltf::TinyGLTF loader;
     std::string err, warn;
 
+    bool isBinary = false;
+    std::string rawJson;
+    readGltfRawHeader(path, isBinary, rawJson);
+
     bool ok = false;
-    if (path.size() >= 4 && path.substr(path.size() - 4) == ".glb") {
+    if (isBinary || (path.size() >= 4 && path.substr(path.size() - 4) == ".glb")) {
         ok = loader.LoadBinaryFromFile(&model, &err, &warn, path);
     } else {
         ok = loader.LoadASCIIFromFile(&model, &err, &warn, path);
@@ -96,11 +135,13 @@ GltfScene loadGLTF(const std::string& path) {
     if (!ok) return {};
 
     GltfScene scene;
+    scene.rawJson = std::move(rawJson);
 
     // Per-skin: map of glTF node index -> bone index within that skeleton.
     std::vector<std::unordered_map<int, int>> nodeToBone(model.skins.size());
 
-    // Build a parent-of map for all nodes
+    // Build a parent-of map and preserve full node hierarchy (for VRM humanoid /
+    // SpringBone / expression morphTargetBinds / node constraints).
     std::vector<int> parentOfNode(model.nodes.size(), -1);
     for (size_t n = 0; n < model.nodes.size(); ++n) {
         for (int c : model.nodes[n].children) {
@@ -108,6 +149,32 @@ GltfScene loadGLTF(const std::string& path) {
                 parentOfNode[c] = static_cast<int>(n);
             }
         }
+    }
+    scene.nodes.reserve(model.nodes.size());
+    for (size_t n = 0; n < model.nodes.size(); ++n) {
+        const auto& gn = model.nodes[n];
+        GltfNode out;
+        out.name = gn.name;
+        out.parent = parentOfNode[n];
+        out.children = gn.children;
+        out.mesh = gn.mesh;
+        out.skin = gn.skin;
+        if (!gn.matrix.empty() && gn.matrix.size() == 16) {
+            float m[16];
+            for (int k = 0; k < 16; ++k) m[k] = static_cast<float>(gn.matrix[k]);
+            decomposeTRS(m, out.translation, out.rotation, out.scale);
+        } else {
+            if (gn.translation.size() == 3) {
+                for (int k = 0; k < 3; ++k) out.translation[k] = static_cast<float>(gn.translation[k]);
+            }
+            if (gn.rotation.size() == 4) {
+                for (int k = 0; k < 4; ++k) out.rotation[k] = static_cast<float>(gn.rotation[k]);
+            }
+            if (gn.scale.size() == 3) {
+                for (int k = 0; k < 3; ++k) out.scale[k] = static_cast<float>(gn.scale[k]);
+            }
+        }
+        scene.nodes.push_back(std::move(out));
     }
 
     // Build skeletons from glTF skins.
@@ -195,12 +262,17 @@ GltfScene loadGLTF(const std::string& path) {
         }
 
         scene.skeletons.push_back(std::move(sk));
+        scene.skinJointNodes.push_back(gskin.joints);
     }
 
     std::vector<int> meshSkinIndex(model.meshes.size(), -1);
-    for (const auto& node : model.nodes) {
-        if (node.mesh >= 0 && node.skin >= 0 && static_cast<size_t>(node.mesh) < meshSkinIndex.size())
-            meshSkinIndex[node.mesh] = node.skin;
+    std::vector<int> meshFirstNode(model.meshes.size(), -1);
+    for (size_t ni = 0; ni < model.nodes.size(); ++ni) {
+        const auto& node = model.nodes[ni];
+        if (node.mesh >= 0 && static_cast<size_t>(node.mesh) < meshSkinIndex.size()) {
+            if (meshFirstNode[node.mesh] < 0) meshFirstNode[node.mesh] = static_cast<int>(ni);
+            if (node.skin >= 0) meshSkinIndex[node.mesh] = node.skin;
+        }
     }
 
     // Build meshes
@@ -412,10 +484,52 @@ GltfScene loadGLTF(const std::string& path) {
                                 16 * sizeof(float));
             }
 
+            // Morph targets (supports dense and glTF 2.0 sparse accessors).
+            std::vector<std::string> targetNames;
+            if (mesh.extras.IsObject() && mesh.extras.Has("targetNames")) {
+                const auto& tn = mesh.extras.Get("targetNames");
+                if (tn.IsArray()) {
+                    targetNames.reserve(tn.ArrayLen());
+                    for (size_t ti = 0; ti < tn.ArrayLen(); ++ti) {
+                        const auto& v = tn.Get(static_cast<int>(ti));
+                        targetNames.push_back(v.IsString() ? v.Get<std::string>() : ("target_" + std::to_string(ti)));
+                    }
+                }
+            }
+            std::vector<MorphTarget> primTargets;
+            primTargets.reserve(prim.targets.size());
+            for (size_t ti = 0; ti < prim.targets.size(); ++ti) {
+                const auto& targ = prim.targets[ti];
+                MorphTarget mt;
+                mt.name = (ti < targetNames.size() && !targetNames[ti].empty())
+                    ? targetNames[ti] : ("target_" + std::to_string(ti));
+                auto itP = targ.find("POSITION");
+                if (itP != targ.end()) {
+                    readAccessorFloats(model, itP->second, 3, mt.deltaPositions);
+                }
+                auto itN = targ.find("NORMAL");
+                if (itN != targ.end()) {
+                    readAccessorFloats(model, itN->second, 3, mt.deltaNormals);
+                }
+                primTargets.push_back(std::move(mt));
+            }
+            std::vector<float> defaultWeights;
+            if (!primTargets.empty()) {
+                defaultWeights.assign(primTargets.size(), 0.0f);
+                for (size_t wi = 0; wi < std::min(mesh.weights.size(), defaultWeights.size()); ++wi) {
+                    defaultWeights[wi] = static_cast<float>(mesh.weights[wi]);
+                }
+            }
+
             scene.meshes.push_back(std::move(md));
             scene.skins.push_back(std::move(skin));
             scene.meshSkeleton.push_back(skIdx);
             scene.meshMaterial.push_back(prim.material);
+            scene.meshName.push_back(mesh.name);
+            scene.meshGltfIndex.push_back(static_cast<int>(mi));
+            scene.meshNodeIndex.push_back(meshFirstNode[mi]);
+            scene.meshMorphTargets.push_back(std::move(primTargets));
+            scene.meshDefaultWeights.push_back(std::move(defaultWeights));
         }
     }
 
@@ -487,6 +601,12 @@ GltfScene loadGLTF(const std::string& path) {
         mat.normalTexture            = resolveImage(gm.normalTexture.index);
         mat.occlusionTexture         = resolveImage(gm.occlusionTexture.index);
         mat.emissiveTexture          = resolveImage(gm.emissiveTexture.index);
+        mat.alphaMode                = gm.alphaMode.empty() ? "OPAQUE" : gm.alphaMode;
+        mat.alphaCutoff              = static_cast<float>(gm.alphaCutoff);
+        mat.doubleSided              = gm.doubleSided;
+        mat.baseColorTexCoord        = pbr.baseColorTexture.texCoord;
+        mat.unlit = (gm.extensions.find("KHR_materials_unlit") != gm.extensions.end()) ||
+                    (gm.extensions.find("VRMC_materials_mtoon") != gm.extensions.end());
         scene.materials.push_back(std::move(mat));
     }
 

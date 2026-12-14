@@ -38,14 +38,37 @@ struct Material {
     int   normalTexture            = -1;
     int   occlusionTexture         = -1;
     int   emissiveTexture          = -1;
+    std::string alphaMode          = "OPAQUE"; ///< "OPAQUE" | "MASK" | "BLEND"
+    float alphaCutoff              = 0.5f;
+    bool  doubleSided              = false;
+    bool  unlit                    = false;
+    int   baseColorTexCoord        = 0;
 };
 
-/// Result of loading a glTF/GLB file.
+/// glTF scene-graph node (preserving original indices for VRM humanoid,
+/// expression morphTargetBinds, SpringBone, and node constraints).
+struct GltfNode {
+    std::string name;
+    int parent = -1;
+    std::vector<int> children;
+    int mesh = -1; ///< index into glTF meshes[] (-1 if none)
+    int skin = -1; ///< index into GltfScene::skeletons (-1 if none)
+    float translation[3] = {0.0f, 0.0f, 0.0f};
+    float rotation[4]    = {0.0f, 0.0f, 0.0f, 1.0f}; ///< xyzw quaternion
+    float scale[3]       = {1.0f, 1.0f, 1.0f};
+};
+
+/// Result of loading a glTF/GLB/VRM file.
 ///
-/// Parallel arrays: for each mesh i,
+/// Parallel arrays: for each mesh primitive i,
 ///   - skins[i] holds its per-vertex bone weights/indices (empty if unskinned)
 ///   - meshSkeleton[i] is the index into skeletons (-1 if unskinned)
 ///   - meshMaterial[i] is the index into materials (-1 if untextured)
+///   - meshName[i] is the owning glTF mesh's name
+///   - meshGltfIndex[i] is the owning glTF mesh index
+///   - meshNodeIndex[i] is the first glTF node referencing that mesh (-1 if none)
+///   - meshMorphTargets[i] holds per-primitive morph targets (positions/normals)
+///   - meshDefaultWeights[i] holds default morph target weights
 ///
 /// Animations target skeletons by index via animationSkeleton[k]. Most files
 /// have a single skeleton and all animations bound to it.
@@ -54,11 +77,19 @@ struct GltfScene {
     std::vector<SkinData>  skins;
     std::vector<int>       meshSkeleton;
     std::vector<int>       meshMaterial;
+    std::vector<std::string> meshName;
+    std::vector<int>       meshGltfIndex;
+    std::vector<int>       meshNodeIndex;
+    std::vector<std::vector<MorphTarget>> meshMorphTargets;
+    std::vector<std::vector<float>>       meshDefaultWeights;
     std::vector<Skeleton>  skeletons;
+    std::vector<std::vector<int>> skinJointNodes;
     std::vector<Animation> animations;
     std::vector<int>       animationSkeleton;
     std::vector<Material>  materials;
     std::vector<Image>     images;
+    std::vector<GltfNode>  nodes;
+    std::string            rawJson; ///< original glTF JSON chunk / ASCII JSON
 };
 
 /// Load a glTF or GLB file. Returns empty scene on failure.
