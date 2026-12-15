@@ -8,7 +8,7 @@ namespace bromesh {
 
 // Spatial hash key from quantized grid cell coordinates
 struct CellKey {
-    int x, y, z;
+    int64_t x, y, z;
     bool operator==(const CellKey& o) const {
         return x == o.x && y == o.y && z == o.z;
     }
@@ -51,25 +51,36 @@ MeshData weldVertices(const MeshData& mesh, float epsilon) {
         float py = mesh.positions[i * 3 + 1];
         float pz = mesh.positions[i * 3 + 2];
 
-        int cx = static_cast<int>(std::floor(px * invCell));
-        int cy = static_cast<int>(std::floor(py * invCell));
-        int cz = static_cast<int>(std::floor(pz * invCell));
+        auto quantize = [&](float v) -> int64_t {
+            const double scaled = std::floor(static_cast<double>(v) * static_cast<double>(invCell));
+            if (!std::isfinite(scaled)) return 0;
+            constexpr double kMaxCoord = 1e15;
+            if (scaled < -kMaxCoord) return -static_cast<int64_t>(kMaxCoord);
+            if (scaled > kMaxCoord) return static_cast<int64_t>(kMaxCoord);
+            return static_cast<int64_t>(scaled);
+        };
+        const bool finitePos = std::isfinite(px) && std::isfinite(py) && std::isfinite(pz);
+        int64_t cx = quantize(px);
+        int64_t cy = quantize(py);
+        int64_t cz = quantize(pz);
 
         // Check this cell and 26 neighbors for a match
         uint32_t merged = UINT32_MAX;
-        for (int dx = -1; dx <= 1 && merged == UINT32_MAX; ++dx) {
-            for (int dy = -1; dy <= 1 && merged == UINT32_MAX; ++dy) {
-                for (int dz = -1; dz <= 1 && merged == UINT32_MAX; ++dz) {
-                    CellKey nk{cx + dx, cy + dy, cz + dz};
-                    auto it = grid.find(nk);
-                    if (it == grid.end()) continue;
-                    for (uint32_t ni : it->second) {
-                        float ex = mesh.positions[ni * 3 + 0] - px;
-                        float ey = mesh.positions[ni * 3 + 1] - py;
-                        float ez = mesh.positions[ni * 3 + 2] - pz;
-                        if (ex * ex + ey * ey + ez * ez <= epsilon * epsilon) {
-                            merged = oldToNew[ni];
-                            break;
+        if (finitePos) {
+            for (int64_t dx = -1; dx <= 1 && merged == UINT32_MAX; ++dx) {
+                for (int64_t dy = -1; dy <= 1 && merged == UINT32_MAX; ++dy) {
+                    for (int64_t dz = -1; dz <= 1 && merged == UINT32_MAX; ++dz) {
+                        CellKey nk{cx + dx, cy + dy, cz + dz};
+                        auto it = grid.find(nk);
+                        if (it == grid.end()) continue;
+                        for (uint32_t ni : it->second) {
+                            float ex = mesh.positions[ni * 3 + 0] - px;
+                            float ey = mesh.positions[ni * 3 + 1] - py;
+                            float ez = mesh.positions[ni * 3 + 2] - pz;
+                            if (ex * ex + ey * ey + ez * ez <= epsilon * epsilon) {
+                                merged = oldToNew[ni];
+                                break;
+                            }
                         }
                     }
                 }
