@@ -191,18 +191,25 @@ namespace {
 
 // `resolved` once the host's gate allows `kind` on it; throws the refusal.
 std::string gated(std::string resolved, ev::AccessKind kind) {
+    if (resolved.find('\0') != std::string::npos) {
+        ev::throwAccessError("path contains NUL byte", "EINVAL", resolved);
+    }
     if (!ev::accessGateActive()) return resolved;
     namespace fs = std::filesystem;
     fs::path p(std::u8string(resolved.begin(), resolved.end()));
     std::error_code ec;
-    fs::path abs = fs::absolute(p, ec);
-    if (ec) abs = p;
-    const std::u8string u8 = abs.lexically_normal().u8string();
+    fs::path canon = fs::weakly_canonical(p, ec);
+    if (ec) {
+        ec.clear();
+        fs::path abs = fs::absolute(p, ec);
+        canon = ec ? p.lexically_normal() : abs.lexically_normal();
+    }
+    const std::u8string u8 = canon.u8string();
     const std::string subject(u8.begin(), u8.end());
     if (std::string refused = ev::checkAccess(kind, subject); !refused.empty()) {
         ev::throwAccessError(refused, "EACCES", subject);
     }
-    return resolved;
+    return subject;
 }
 
 }  // namespace

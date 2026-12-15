@@ -14,12 +14,13 @@ std::vector<MeshData> loadFBX(const std::string& path) {
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return {};
 
-    std::fseek(f, 0, SEEK_END);
+    if (std::fseek(f, 0, SEEK_END) != 0) { std::fclose(f); return {}; }
     long fileSize = std::ftell(f);
-    std::fseek(f, 0, SEEK_SET);
+    if (fileSize <= 0 || fileSize > 512L * 1024 * 1024) { std::fclose(f); return {}; }
+    if (std::fseek(f, 0, SEEK_SET) != 0) { std::fclose(f); return {}; }
 
-    std::vector<ofbx::u8> data(fileSize);
-    if (static_cast<long>(std::fread(data.data(), 1, fileSize, f)) != fileSize) {
+    std::vector<ofbx::u8> data(static_cast<size_t>(fileSize));
+    if (static_cast<long>(std::fread(data.data(), 1, static_cast<size_t>(fileSize), f)) != fileSize) {
         std::fclose(f);
         return {};
     }
@@ -57,18 +58,26 @@ std::vector<MeshData> loadFBX(const std::string& path) {
         bool hasUVs = uvs.values != nullptr && uvs.count > 0;
         bool hasColors = colors.values != nullptr && colors.count > 0;
 
+        if (positions.values == nullptr || positions.count <= 0) continue;
+
         // Iterate partitions to triangulate polygons
         int partCount = geoData.getPartitionCount();
-        if (partCount == 0) continue;
+        if (partCount <= 0) continue;
+
+        auto decodeFbxIdx = [](int raw) -> int {
+            return raw < 0 ? static_cast<int>(~static_cast<unsigned int>(raw)) : raw;
+        };
 
         MeshData mesh;
 
         for (int pi = 0; pi < partCount; ++pi) {
             auto partition = geoData.getPartition(pi);
+            if (!partition.polygons || partition.polygon_count <= 0) continue;
 
             for (int poly = 0; poly < partition.polygon_count; ++poly) {
                 const auto& p = partition.polygons[poly];
                 int numVerts = p.vertex_count;
+                if (numVerts < 3 || p.from_vertex < 0) continue;
 
                 // Triangulate polygon as a fan
                 for (int vi = 2; vi < numVerts; ++vi) {
@@ -80,20 +89,27 @@ std::vector<MeshData> loadFBX(const std::string& path) {
 
                     for (int k = 0; k < 3; ++k) {
                         int idx = indices[k];
+                        if (idx < 0 || idx >= positions.count) continue;
                         uint32_t outIdx = static_cast<uint32_t>(mesh.positions.size() / 3);
 
                         // Position
+                        const int posLimit = positions.values_count > 0 ? positions.values_count : positions.count;
                         int posIdx = positions.indices ? positions.indices[idx] : idx;
-                        if (posIdx < 0) posIdx = -posIdx - 1; // FBX negative index convention
-                        mesh.positions.push_back(positions.values[posIdx].x);
-                        mesh.positions.push_back(positions.values[posIdx].y);
-                        mesh.positions.push_back(positions.values[posIdx].z);
+                        posIdx = decodeFbxIdx(posIdx);
+                        if (posIdx < 0 || posIdx >= posLimit) {
+                            mesh.positions.push_back(0); mesh.positions.push_back(0); mesh.positions.push_back(0);
+                        } else {
+                            mesh.positions.push_back(positions.values[posIdx].x);
+                            mesh.positions.push_back(positions.values[posIdx].y);
+                            mesh.positions.push_back(positions.values[posIdx].z);
+                        }
 
                         // Normal
                         if (hasNormals) {
-                            int nIdx = normals.indices ? normals.indices[idx] : idx;
-                            if (nIdx < 0) nIdx = -nIdx - 1;
-                            if (nIdx < normals.count) {
+                            const int nLimit = normals.values_count > 0 ? normals.values_count : normals.count;
+                            int nIdx = (normals.indices && idx < normals.count) ? normals.indices[idx] : idx;
+                            nIdx = decodeFbxIdx(nIdx);
+                            if (nIdx >= 0 && nIdx < nLimit) {
                                 mesh.normals.push_back(normals.values[nIdx].x);
                                 mesh.normals.push_back(normals.values[nIdx].y);
                                 mesh.normals.push_back(normals.values[nIdx].z);
@@ -104,9 +120,9 @@ std::vector<MeshData> loadFBX(const std::string& path) {
 
                         // UV
                         if (hasUVs) {
-                            int uIdx = uvs.indices ? uvs.indices[idx] : idx;
-                            if (uIdx < 0) uIdx = -uIdx - 1;
-                            if (uIdx < uvs.count) {
+                            int uIdx = (uvs.indices && idx < uvs.count) ? uvs.indices[idx] : idx;
+                            uIdx = decodeFbxIdx(uIdx);
+                            if (uIdx >= 0 && uIdx < uvs.count) {
                                 mesh.uvs.push_back(uvs.values[uIdx].x);
                                 mesh.uvs.push_back(uvs.values[uIdx].y);
                             } else {
@@ -116,9 +132,9 @@ std::vector<MeshData> loadFBX(const std::string& path) {
 
                         // Colors
                         if (hasColors) {
-                            int cIdx = colors.indices ? colors.indices[idx] : idx;
-                            if (cIdx < 0) cIdx = -cIdx - 1;
-                            if (cIdx < colors.count) {
+                            int cIdx = (colors.indices && idx < colors.count) ? colors.indices[idx] : idx;
+                            cIdx = decodeFbxIdx(cIdx);
+                            if (cIdx >= 0 && cIdx < colors.count) {
                                 mesh.colors.push_back(colors.values[cIdx].x);
                                 mesh.colors.push_back(colors.values[cIdx].y);
                                 mesh.colors.push_back(colors.values[cIdx].z);

@@ -111,25 +111,28 @@ MeshData loadOBJ(const std::string& path) {
                 vertexMap[key] = idx;
 
                 // Position
-                if (fv.pos >= 0 && (fv.pos * 3 + 2) < (int)tempPos.size()) {
-                    mesh.positions.push_back(tempPos[fv.pos * 3 + 0]);
-                    mesh.positions.push_back(tempPos[fv.pos * 3 + 1]);
-                    mesh.positions.push_back(tempPos[fv.pos * 3 + 2]);
+                if (fv.pos >= 0 && static_cast<size_t>(fv.pos) < tempPos.size() / 3) {
+                    const size_t p = static_cast<size_t>(fv.pos) * 3;
+                    mesh.positions.push_back(tempPos[p + 0]);
+                    mesh.positions.push_back(tempPos[p + 1]);
+                    mesh.positions.push_back(tempPos[p + 2]);
                 } else {
                     mesh.positions.push_back(0); mesh.positions.push_back(0); mesh.positions.push_back(0);
                 }
 
                 // Normal
-                if (fv.norm >= 0 && (fv.norm * 3 + 2) < (int)tempNorm.size()) {
-                    mesh.normals.push_back(tempNorm[fv.norm * 3 + 0]);
-                    mesh.normals.push_back(tempNorm[fv.norm * 3 + 1]);
-                    mesh.normals.push_back(tempNorm[fv.norm * 3 + 2]);
+                if (fv.norm >= 0 && static_cast<size_t>(fv.norm) < tempNorm.size() / 3) {
+                    const size_t n = static_cast<size_t>(fv.norm) * 3;
+                    mesh.normals.push_back(tempNorm[n + 0]);
+                    mesh.normals.push_back(tempNorm[n + 1]);
+                    mesh.normals.push_back(tempNorm[n + 2]);
                 }
 
                 // UV
-                if (fv.uv >= 0 && (fv.uv * 2 + 1) < (int)tempUV.size()) {
-                    mesh.uvs.push_back(tempUV[fv.uv * 2 + 0]);
-                    mesh.uvs.push_back(tempUV[fv.uv * 2 + 1]);
+                if (fv.uv >= 0 && static_cast<size_t>(fv.uv) < tempUV.size() / 2) {
+                    const size_t u = static_cast<size_t>(fv.uv) * 2;
+                    mesh.uvs.push_back(tempUV[u + 0]);
+                    mesh.uvs.push_back(tempUV[u + 1]);
                 }
 
                 return idx;

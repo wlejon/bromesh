@@ -105,6 +105,11 @@ DracoDecoded decodeDraco(const uint8_t* data, size_t size) {
     }
 
     const uint32_t pointCount = cloud->num_points();
+    constexpr uint32_t kMaxDracoPoints = 32u * 1024u * 1024u;
+    if (pointCount > kMaxDracoPoints) {
+        out.error = "draco: point count exceeds limit";
+        return out;
+    }
 
     // Every attribute, raw: the component type the decoder produced, one
     // value per POINT (draco's value array may be smaller and shared through
@@ -112,7 +117,7 @@ DracoDecoded decodeDraco(const uint8_t* data, size_t size) {
     for (int i = 0; i < cloud->num_attributes(); ++i) {
         const draco::PointAttribute* att = cloud->attribute(i);
         DracoAttribute::Kind kind;
-        if (!att || !kindOf(att->data_type(), kind)) continue;
+        if (!att || att->num_components() <= 0 || !kindOf(att->data_type(), kind)) continue;
         DracoAttribute& a = out.attributes.emplace_back();
         a.type = typeNameOf(att->attribute_type());
         a.uniqueId = att->unique_id();
@@ -134,8 +139,8 @@ DracoDecoded decodeDraco(const uint8_t* data, size_t size) {
     // is still in `attributes`.
     const draco::PointAttribute* position =
         cloud->GetNamedAttribute(draco::GeometryAttribute::POSITION);
-    if (!position) {
-        out.error = "draco: no POSITION attribute";
+    if (!position || position->num_components() < 3) {
+        out.error = "draco: missing or invalid POSITION attribute";
         out.attributes.clear();
         return out;
     }
@@ -186,9 +191,13 @@ DracoDecoded decodeDraco(const uint8_t* data, size_t size) {
         out.mesh.indices.reserve(static_cast<size_t>(mesh->num_faces()) * 3);
         for (draco::FaceIndex f(0); f < mesh->num_faces(); ++f) {
             const draco::Mesh::Face& face = mesh->face(f);
-            out.mesh.indices.push_back(face[0].value());
-            out.mesh.indices.push_back(face[1].value());
-            out.mesh.indices.push_back(face[2].value());
+            const uint32_t i0 = face[0].value();
+            const uint32_t i1 = face[1].value();
+            const uint32_t i2 = face[2].value();
+            if (i0 >= pointCount || i1 >= pointCount || i2 >= pointCount) continue;
+            out.mesh.indices.push_back(i0);
+            out.mesh.indices.push_back(i1);
+            out.mesh.indices.push_back(i2);
         }
     }
 

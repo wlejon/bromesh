@@ -72,14 +72,51 @@ inline void decomposeTRS(const float* m, float t[3], float r[4], float s[3]) {
     }
 }
 
-// Pointer to raw accessor data.
-inline const uint8_t* accessorData(const tinygltf::Model& model, int accessorIdx) {
-    if (accessorIdx < 0 || accessorIdx >= static_cast<int>(model.accessors.size())) return nullptr;
+// Byte span of one accessor element walk: base pointer, per-element stride,
+// and the component size, bounds-checked against the buffer. False when the
+// accessor has no data or would read past its buffer.
+struct AccessorWalk {
+    const uint8_t* base = nullptr;
+    size_t stride = 0;
+    size_t compSize = 0;
+    int comps = 0;
+    size_t count = 0;
+};
+inline bool accessorWalk(const tinygltf::Model& model, int accessorIdx, AccessorWalk& w) {
+    if (accessorIdx < 0 || accessorIdx >= static_cast<int>(model.accessors.size())) return false;
     const auto& a = model.accessors[accessorIdx];
-    if (a.bufferView < 0 || a.bufferView >= static_cast<int>(model.bufferViews.size())) return nullptr;
+    if (a.bufferView < 0 || a.bufferView >= static_cast<int>(model.bufferViews.size())) return false;
     const auto& bv = model.bufferViews[a.bufferView];
-    if (bv.buffer < 0 || bv.buffer >= static_cast<int>(model.buffers.size())) return nullptr;
-    return model.buffers[bv.buffer].data.data() + bv.byteOffset + a.byteOffset;
+    if (bv.buffer < 0 || bv.buffer >= static_cast<int>(model.buffers.size())) return false;
+    const int compSize = tinygltf::GetComponentSizeInBytes(static_cast<uint32_t>(a.componentType));
+    const int comps = tinygltf::GetNumComponentsInType(static_cast<uint32_t>(a.type));
+    if (compSize <= 0 || comps <= 0) return false;
+    const size_t elemSize = static_cast<size_t>(compSize) * static_cast<size_t>(comps);
+    const size_t stride = bv.byteStride > 0 ? bv.byteStride : elemSize;
+    if (stride < elemSize) return false;
+    const auto& buf = model.buffers[bv.buffer].data;
+    if (bv.byteOffset > buf.size()) return false;
+    const size_t bvMaxLen = buf.size() - bv.byteOffset;
+    if (bv.byteLength > bvMaxLen) return false;
+    if (a.byteOffset > bv.byteLength) return false;
+    const size_t avail = bv.byteLength - a.byteOffset;
+    if (a.count > 0) {
+        if (elemSize > avail) return false;
+        if (a.count - 1 > (avail - elemSize) / stride) return false;
+    }
+    w.base = buf.data() + bv.byteOffset + a.byteOffset;
+    w.stride = stride;
+    w.compSize = static_cast<size_t>(compSize);
+    w.comps = comps;
+    w.count = a.count;
+    return true;
+}
+
+// Bounds-checked pointer to raw accessor data.
+inline const uint8_t* accessorData(const tinygltf::Model& model, int accessorIdx) {
+    AccessorWalk w;
+    if (!accessorWalk(model, accessorIdx, w)) return nullptr;
+    return w.base;
 }
 
 // One component of a vertex attribute element as a float: honours the
@@ -111,41 +148,6 @@ inline float readComponentAsFloat(const uint8_t* p, int componentType, bool norm
     }
 }
 
-// Byte span of one accessor element walk: base pointer, per-element stride,
-// and the component size, bounds-checked against the buffer. False when the
-// accessor has no data or would read past its buffer.
-struct AccessorWalk {
-    const uint8_t* base = nullptr;
-    size_t stride = 0;
-    size_t compSize = 0;
-    int comps = 0;
-    size_t count = 0;
-};
-inline bool accessorWalk(const tinygltf::Model& model, int accessorIdx, AccessorWalk& w) {
-    if (accessorIdx < 0 || accessorIdx >= static_cast<int>(model.accessors.size())) return false;
-    const auto& a = model.accessors[accessorIdx];
-    if (a.bufferView < 0 || a.bufferView >= static_cast<int>(model.bufferViews.size())) return false;
-    const auto& bv = model.bufferViews[a.bufferView];
-    if (bv.buffer < 0 || bv.buffer >= static_cast<int>(model.buffers.size())) return false;
-    const int compSize = tinygltf::GetComponentSizeInBytes(static_cast<uint32_t>(a.componentType));
-    const int comps = tinygltf::GetNumComponentsInType(static_cast<uint32_t>(a.type));
-    if (compSize <= 0 || comps <= 0) return false;
-    const size_t elemSize = static_cast<size_t>(compSize) * comps;
-    const size_t stride = bv.byteStride > 0 ? bv.byteStride : elemSize;
-    const auto& buf = model.buffers[bv.buffer].data;
-    const size_t start = bv.byteOffset + a.byteOffset;
-    if (a.count > 0) {
-        const size_t end = start + stride * (a.count - 1) + elemSize;
-        if (end > buf.size() || end > bv.byteOffset + bv.byteLength) return false;
-    }
-    w.base = buf.data() + start;
-    w.stride = stride;
-    w.compSize = static_cast<size_t>(compSize);
-    w.comps = comps;
-    w.count = a.count;
-    return true;
-}
-
 // A vertex attribute as `outComps` floats per element, whatever its storage:
 // interleaved (byteStride) or tight, float or (normalized) integer, and
 // including glTF 2.0 sparse accessors (with or without a base bufferView).
@@ -169,7 +171,9 @@ inline bool readAccessorFloats(const tinygltf::Model& model, int accessorIdx,
                 out[i * outComps + c] = readComponentAsFloat(e + c * w.compSize, a.componentType, a.normalized);
         }
     } else if (a.sparse.isSparse) {
-        out.assign(a.count * outComps, 0.0f);
+        constexpr size_t kMaxSparseCount = 32u * 1024u * 1024u;
+        if (outComps <= 0 || a.count > kMaxSparseCount) return false;
+        out.assign(a.count * static_cast<size_t>(outComps), 0.0f);
     } else {
         return false;
     }
@@ -188,12 +192,14 @@ inline bool readAccessorFloats(const tinygltf::Model& model, int accessorIdx,
 
         const int idxCompSize = tinygltf::GetComponentSizeInBytes(static_cast<uint32_t>(si.componentType));
         if (idxCompSize <= 0) return false;
+        const size_t valElemSize = static_cast<size_t>(compSize) * static_cast<size_t>(comps);
+        if (ibv.byteOffset > ibuf.size() || si.byteOffset > ibuf.size() - ibv.byteOffset) return false;
+        if (vbv.byteOffset > vbuf.size() || sv.byteOffset > vbuf.size() - vbv.byteOffset) return false;
         const size_t idxStart = ibv.byteOffset + si.byteOffset;
-        const size_t valElemSize = static_cast<size_t>(compSize) * comps;
         const size_t valStart = vbv.byteOffset + sv.byteOffset;
         const size_t scount = static_cast<size_t>(a.sparse.count);
-        if (idxStart + scount * static_cast<size_t>(idxCompSize) > ibuf.size()) return false;
-        if (valStart + scount * valElemSize > vbuf.size()) return false;
+        if (scount > (ibuf.size() - idxStart) / static_cast<size_t>(idxCompSize)) return false;
+        if (scount > (vbuf.size() - valStart) / valElemSize) return false;
 
         for (size_t k = 0; k < scount; ++k) {
             const uint8_t* ip = ibuf.data() + idxStart + k * static_cast<size_t>(idxCompSize);

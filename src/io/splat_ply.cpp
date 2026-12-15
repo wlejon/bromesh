@@ -58,12 +58,12 @@ int shDegreeFromRest(int restTotal) {
 GaussianSplatCloud loadSplatPLY(const std::string& path) {
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return {};
-    std::fseek(f, 0, SEEK_END);
+    if (std::fseek(f, 0, SEEK_END) != 0) { std::fclose(f); return {}; }
     long fileSize = std::ftell(f);
-    std::fseek(f, 0, SEEK_SET);
-    std::vector<uint8_t> fileData(fileSize);
-    if (fileSize <= 0 ||
-        static_cast<long>(std::fread(fileData.data(), 1, fileSize, f)) != fileSize) {
+    if (fileSize <= 0 || fileSize > 512L * 1024 * 1024) { std::fclose(f); return {}; }
+    if (std::fseek(f, 0, SEEK_SET) != 0) { std::fclose(f); return {}; }
+    std::vector<uint8_t> fileData(static_cast<size_t>(fileSize));
+    if (static_cast<long>(std::fread(fileData.data(), 1, static_cast<size_t>(fileSize), f)) != fileSize) {
         std::fclose(f);
         return {};
     }
@@ -71,8 +71,15 @@ GaussianSplatCloud loadSplatPLY(const std::string& path) {
 
     PlyHeader header;
     if (!ply_detail::parseHeader(fileData, header)) return {};
-    if (header.vertexCount == 0) return {};
+    constexpr size_t kMaxSplats = 32u * 1024u * 1024u;
+    if (header.vertexCount == 0 || header.vertexCount > kMaxSplats) return {};
+    if (header.dataOffset > fileData.size()) return {};
     if (header.format == PlyFormat::BinaryBE) return {}; // big-endian unsupported
+    if (header.format == PlyFormat::BinaryLE) {
+        if (header.vertexStride <= 0) return {};
+        if (header.vertexCount > (fileData.size() - header.dataOffset) / static_cast<size_t>(header.vertexStride))
+            return {};
+    }
 
     const auto& props = header.vertexProps;
     const int xi = ply_detail::findProp(props, "x");
@@ -97,16 +104,24 @@ GaussianSplatCloud loadSplatPLY(const std::string& path) {
         r0 < 0 || r1 < 0 || r2 < 0 || r3 < 0 || dc0 < 0 || dc1 < 0 || dc2 < 0)
         return {};
 
-    const int restTotal = countRest(props);
-    const int degree = shDegreeFromRest(restTotal);
-    const int coeffs = (degree + 1) * (degree + 1); // C
-    const int restPerChannel = coeffs - 1;          // f_rest per channel
+    int restTotal = countRest(props);
+    int degree = shDegreeFromRest(restTotal);
+    int coeffs = (degree + 1) * (degree + 1); // C
+    int restPerChannel = coeffs - 1;          // f_rest per channel
+    if (restTotal < 3 * restPerChannel) {
+        degree = 0;
+        coeffs = 1;
+        restPerChannel = 0;
+        restTotal = 0;
+    }
 
     // Resolve the f_rest property indices once. Layout is channel-major:
     // f_rest_{ channel*restPerChannel + (coeff-1) }.
     std::vector<int> restIdx(static_cast<size_t>(restTotal), -1);
-    for (int i = 0; i < restTotal; ++i)
-        restIdx[i] = ply_detail::findProp(props, "f_rest_" + std::to_string(i));
+    for (int i = 0; i < restTotal; ++i) {
+        restIdx[static_cast<size_t>(i)] = ply_detail::findProp(props, "f_rest_" + std::to_string(i));
+        if (restIdx[static_cast<size_t>(i)] < 0) return {};
+    }
 
     GaussianSplatCloud cloud;
     cloud.shDegree = degree;

@@ -100,11 +100,12 @@ MeshData loadPLY(const std::string& path) {
     if (!f) return {};
 
     // Read entire file
-    std::fseek(f, 0, SEEK_END);
+    if (std::fseek(f, 0, SEEK_END) != 0) { std::fclose(f); return {}; }
     long fileSize = std::ftell(f);
-    std::fseek(f, 0, SEEK_SET);
-    std::vector<uint8_t> fileData(fileSize);
-    if (static_cast<long>(std::fread(fileData.data(), 1, fileSize, f)) != fileSize) {
+    if (fileSize <= 0 || fileSize > 512L * 1024 * 1024) { std::fclose(f); return {}; }
+    if (std::fseek(f, 0, SEEK_SET) != 0) { std::fclose(f); return {}; }
+    std::vector<uint8_t> fileData(static_cast<size_t>(fileSize));
+    if (static_cast<long>(std::fread(fileData.data(), 1, static_cast<size_t>(fileSize), f)) != fileSize) {
         std::fclose(f);
         return {};
     }
@@ -121,7 +122,10 @@ MeshData loadPLY(const std::string& path) {
     const std::vector<PlyProp>& faceProps = header.faceProps;
     const size_t headerEnd = header.dataOffset;
 
-    if (vertexCount == 0) return {};
+    constexpr size_t kMaxVertices = 32u * 1024u * 1024u;
+    constexpr size_t kMaxFaces = 64u * 1024u * 1024u;
+    if (vertexCount == 0 || vertexCount > kMaxVertices || faceCount > kMaxFaces) return {};
+    if (headerEnd > fileData.size()) return {};
 
     // Find property indices
     int xIdx = -1, yIdx = -1, zIdx = -1;
@@ -152,26 +156,27 @@ MeshData loadPLY(const std::string& path) {
     bool hasC = rIdx >= 0 && gIdx >= 0 && bIdx >= 0;
 
     MeshData mesh;
-    mesh.positions.resize(vertexCount * 3);
-    if (hasN) mesh.normals.resize(vertexCount * 3);
-    if (hasUV) mesh.uvs.resize(vertexCount * 2);
-    if (hasC) mesh.colors.resize(vertexCount * 4, 1.0f);
-
     if (format == PlyFormat::BinaryLE || format == PlyFormat::BinaryBE) {
         // Binary loading (only LE supported fully; BE is rare)
         if (format == PlyFormat::BinaryBE) return {}; // Unsupported for now
 
         // Stride/offsets were precomputed by parseHeader (empty if a vertex
         // list property is present, which this loader does not support).
-        if (header.vertexStride == 0) return {};
-        const int vertexStride = header.vertexStride;
+        if (header.vertexStride <= 0) return {};
+        const size_t vertexStride = static_cast<size_t>(header.vertexStride);
         const std::vector<int>& propOffsets = header.vertexOffsets;
 
         const uint8_t* data = fileData.data() + headerEnd;
-        size_t remaining = fileData.size() - headerEnd;
+        const size_t remaining = fileData.size() - headerEnd;
 
-        // Read vertices
-        if (remaining < vertexCount * static_cast<size_t>(vertexStride)) return {};
+        // Validate vertex buffer size BEFORE allocating output arrays
+        if (vertexCount > remaining / vertexStride) return {};
+        const size_t vertexBytes = vertexCount * vertexStride;
+        mesh.positions.resize(vertexCount * 3);
+        if (hasN) mesh.normals.resize(vertexCount * 3);
+        if (hasUV) mesh.uvs.resize(vertexCount * 2);
+        if (hasC) mesh.colors.resize(vertexCount * 4, 1.0f);
+
         for (size_t v = 0; v < vertexCount; ++v) {
             const uint8_t* vdata = data + v * vertexStride;
             mesh.positions[v * 3 + 0] = readFloatVal(vertexProps[xIdx].type, vdata + propOffsets[xIdx]);
@@ -197,8 +202,8 @@ MeshData loadPLY(const std::string& path) {
         }
 
         // Read faces
-        const uint8_t* fdata = data + vertexCount * vertexStride;
-        size_t faceDataRemaining = remaining - vertexCount * vertexStride;
+        const uint8_t* fdata = data + vertexBytes;
+        const size_t faceDataRemaining = remaining - vertexBytes;
         size_t foff = 0;
 
         // Find the face list property
@@ -209,37 +214,47 @@ MeshData loadPLY(const std::string& path) {
 
         if (faceListIdx >= 0) {
             const auto& fp = faceProps[faceListIdx];
-            int countSize = typeSize(fp.countType);
-            int valSize = typeSize(fp.valueType);
+            const int countSizeInt = typeSize(fp.countType);
+            const int valSizeInt = typeSize(fp.valueType);
+            if (countSizeInt <= 0 || valSizeInt <= 0) return {};
+            const size_t countSize = static_cast<size_t>(countSizeInt);
+            const size_t valSize = static_cast<size_t>(valSizeInt);
 
-            for (size_t fi = 0; fi < faceCount && foff < faceDataRemaining; ++fi) {
-                uint32_t numVerts = readUintVal(fp.countType, fdata + foff);
+            for (size_t fi = 0; fi < faceCount; ++fi) {
+                if (foff > faceDataRemaining || faceDataRemaining - foff < countSize) break;
+                const uint32_t numVerts = readUintVal(fp.countType, fdata + foff);
                 foff += countSize;
+                if (numVerts > 65536u || numVerts > (faceDataRemaining - foff) / valSize) break;
 
                 if (numVerts >= 3) {
                     uint32_t first = readUintVal(fp.valueType, fdata + foff);
                     uint32_t prev = readUintVal(fp.valueType, fdata + foff + valSize);
                     for (uint32_t vi = 2; vi < numVerts; ++vi) {
-                        uint32_t curr = readUintVal(fp.valueType, fdata + foff + vi * valSize);
+                        uint32_t curr = readUintVal(fp.valueType, fdata + foff + size_t(vi) * valSize);
                         mesh.indices.push_back(first);
                         mesh.indices.push_back(prev);
                         mesh.indices.push_back(curr);
                         prev = curr;
                     }
                 }
-                foff += numVerts * valSize;
+                foff += size_t(numVerts) * valSize;
             }
         }
     } else {
+        mesh.positions.resize(vertexCount * 3);
+        if (hasN) mesh.normals.resize(vertexCount * 3);
+        if (hasUV) mesh.uvs.resize(vertexCount * 2);
+        if (hasC) mesh.colors.resize(vertexCount * 4, 1.0f);
+
         // ASCII format
         std::string asciiData(reinterpret_cast<char*>(fileData.data() + headerEnd),
                               fileData.size() - headerEnd);
         std::istringstream ss(asciiData);
 
         for (size_t v = 0; v < vertexCount; ++v) {
-            std::vector<float> vals(vertexProps.size());
+            std::vector<float> vals(vertexProps.size(), 0.0f);
             for (size_t i = 0; i < vertexProps.size(); ++i)
-                ss >> vals[i];
+                if (!(ss >> vals[i])) return {};
 
             mesh.positions[v * 3 + 0] = vals[xIdx];
             mesh.positions[v * 3 + 1] = vals[yIdx];
@@ -264,17 +279,20 @@ MeshData loadPLY(const std::string& path) {
         }
 
         for (size_t fi = 0; fi < faceCount; ++fi) {
-            int numVerts;
-            ss >> numVerts;
-            std::vector<uint32_t> faceVerts(numVerts);
-            for (int i = 0; i < numVerts; ++i)
-                ss >> faceVerts[i];
+            int numVerts = 0;
+            if (!(ss >> numVerts) || numVerts < 0 || numVerts > 65536) break;
+            std::vector<uint32_t> faceVerts(static_cast<size_t>(numVerts));
+            bool ok = true;
+            for (int i = 0; i < numVerts; ++i) {
+                if (!(ss >> faceVerts[static_cast<size_t>(i)])) { ok = false; break; }
+            }
+            if (!ok) break;
 
             // Fan triangulation
             for (int i = 2; i < numVerts; ++i) {
                 mesh.indices.push_back(faceVerts[0]);
-                mesh.indices.push_back(faceVerts[i - 1]);
-                mesh.indices.push_back(faceVerts[i]);
+                mesh.indices.push_back(faceVerts[static_cast<size_t>(i - 1)]);
+                mesh.indices.push_back(faceVerts[static_cast<size_t>(i)]);
             }
         }
     }

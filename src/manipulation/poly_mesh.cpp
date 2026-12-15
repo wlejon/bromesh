@@ -105,7 +105,8 @@ bool PolyMesh::isBoundaryVertex(int32_t vi) const {
         if (he.face == NONE) continue;
         if (he.twin != NONE) continue;
         if (he.origin == vi) return true;
-        if (halfEdges_[he.next].origin == vi) return true;
+        if (he.next != NONE && he.next >= 0 && he.next < (int32_t)halfEdges_.size() &&
+            halfEdges_[he.next].origin == vi) return true;
     }
     return false;
 }

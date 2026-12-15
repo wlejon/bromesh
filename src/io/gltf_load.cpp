@@ -1,5 +1,6 @@
 #include "gltf_common.h"
 
+#include <filesystem>
 #include <fstream>
 
 #if BROMESH_HAS_DRACO
@@ -122,6 +123,59 @@ GltfScene loadGLTF(const std::string& path) {
     tinygltf::TinyGLTF loader;
     std::string err, warn;
 
+    // Confine external URI reads (buffers/images) to the glTF file's own directory
+    // so a malicious .gltf cannot read arbitrary files outside its folder.
+    namespace fs = std::filesystem;
+    std::error_code baseEc;
+    const fs::path topCanon = fs::weakly_canonical(fs::path(path), baseEc);
+    const fs::path baseDir = baseEc ? fs::path(path).parent_path() : topCanon.parent_path();
+    auto pathAllowed = [&](const std::string& reqPath) -> bool {
+        if (reqPath.empty() || reqPath.find('\0') != std::string::npos) return false;
+        std::error_code ec;
+        const fs::path reqCanon = fs::weakly_canonical(fs::path(reqPath), ec);
+        if (ec) return false;
+        if (!baseEc && reqCanon == topCanon) return true;
+        const std::string dirStr = baseDir.generic_string();
+        const std::string reqStr = reqCanon.generic_string();
+        if (dirStr.empty()) return false;
+        if (reqStr.size() > dirStr.size() && reqStr.compare(0, dirStr.size(), dirStr) == 0 &&
+            (dirStr.back() == '/' || reqStr[dirStr.size()] == '/')) {
+            return true;
+        }
+        return false;
+    };
+    struct GltfFsCtx {
+        decltype(pathAllowed)* allowed;
+    } fsCtx{&pathAllowed};
+    tinygltf::FsCallbacks fsCb;
+    fsCb.FileExists = [](const std::string& absFilename, void* ud) -> bool {
+        auto* ctx = static_cast<GltfFsCtx*>(ud);
+        if (!(*ctx->allowed)(absFilename)) return false;
+        return tinygltf::FileExists(absFilename, nullptr);
+    };
+    fsCb.ExpandFilePath = tinygltf::ExpandFilePath;
+    fsCb.ReadWholeFile = [](std::vector<unsigned char>* out, std::string* e,
+                            const std::string& filepath, void* ud) -> bool {
+        auto* ctx = static_cast<GltfFsCtx*>(ud);
+        if (!(*ctx->allowed)(filepath)) {
+            if (e) *e = "external URI escapes glTF directory";
+            return false;
+        }
+        return tinygltf::ReadWholeFile(out, e, filepath, nullptr);
+    };
+    fsCb.WriteWholeFile = nullptr;
+    fsCb.GetFileSizeInBytes = [](size_t* filesizeOut, std::string* e,
+                                 const std::string& filepath, void* ud) -> bool {
+        auto* ctx = static_cast<GltfFsCtx*>(ud);
+        if (!(*ctx->allowed)(filepath)) {
+            if (e) *e = "external URI escapes glTF directory";
+            return false;
+        }
+        return tinygltf::GetFileSizeInBytes(filesizeOut, e, filepath, nullptr);
+    };
+    fsCb.user_data = &fsCtx;
+    loader.SetFsCallbacks(fsCb);
+
     bool isBinary = false;
     std::string rawJson;
     readGltfRawHeader(path, isBinary, rawJson);
@@ -189,13 +243,15 @@ GltfScene loadGLTF(const std::string& path) {
 
         std::vector<float> ibm;
         if (gskin.inverseBindMatrices >= 0) {
-            const auto& acc = model.accessors[gskin.inverseBindMatrices];
-            const auto* src = reinterpret_cast<const float*>(accessorData(model, gskin.inverseBindMatrices));
-            if (src) ibm.assign(src, src + acc.count * 16);
+            readAccessorFloats(model, gskin.inverseBindMatrices, 16, ibm);
         }
 
         for (size_t j = 0; j < gskin.joints.size(); ++j) {
             int nodeIdx = gskin.joints[j];
+            if (nodeIdx < 0 || static_cast<size_t>(nodeIdx) >= model.nodes.size()) {
+                matIdentity(sk.bones[j].inverseBind);
+                continue;
+            }
             const auto& node = model.nodes[nodeIdx];
             Bone& b = sk.bones[j];
             b.name = node.name;
@@ -213,7 +269,7 @@ GltfScene loadGLTF(const std::string& path) {
                 if (b.parent != -1) break;
             }
 
-            if (!node.matrix.empty()) {
+            if (node.matrix.size() == 16) {
                 float m[16];
                 for (int k = 0; k < 16; ++k) m[k] = static_cast<float>(node.matrix[k]);
                 decomposeTRS(m, b.localT, b.localR, b.localS);
@@ -247,9 +303,13 @@ GltfScene loadGLTF(const std::string& path) {
             if (sk.bones[j].parent != -1) continue;
 
             int nodeIdx = gskin.joints[j];
+            if (nodeIdx < 0 || static_cast<size_t>(nodeIdx) >= parentOfNode.size()) continue;
             float anc[16]; matIdentity(anc);
             std::vector<int> chain;
-            for (int cur = parentOfNode[nodeIdx]; cur != -1; cur = parentOfNode[cur]) {
+            size_t guard = 0;
+            for (int cur = parentOfNode[nodeIdx]; cur != -1 && guard < parentOfNode.size();
+                 cur = parentOfNode[cur], ++guard) {
+                if (cur < 0 || static_cast<size_t>(cur) >= model.nodes.size()) break;
                 chain.push_back(cur);
             }
             for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
@@ -407,20 +467,29 @@ GltfScene loadGLTF(const std::string& path) {
 
             if (!loadedViaDraco) {
                 // Indices
-                if (prim.indices >= 0) {
+                if (prim.indices >= 0 && prim.indices < static_cast<int>(model.accessors.size())) {
+                    AccessorWalk iw;
                     const auto& accessor = model.accessors[prim.indices];
-                    const uint8_t* base = accessorData(model, prim.indices);
-                    if (base) {
-                        md.indices.resize(accessor.count);
+                    if (accessorWalk(model, prim.indices, iw)) {
+                        md.indices.resize(iw.count);
                         if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-                            const auto* src = reinterpret_cast<const uint16_t*>(base);
-                            for (size_t i = 0; i < accessor.count; ++i) md.indices[i] = src[i];
+                            for (size_t i = 0; i < iw.count; ++i) {
+                                uint16_t u = 0;
+                                std::memcpy(&u, iw.base + i * iw.stride, 2);
+                                md.indices[i] = u;
+                            }
                         } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-                            const auto* src = reinterpret_cast<const uint32_t*>(base);
-                            for (size_t i = 0; i < accessor.count; ++i) md.indices[i] = src[i];
+                            for (size_t i = 0; i < iw.count; ++i) {
+                                uint32_t u = 0;
+                                std::memcpy(&u, iw.base + i * iw.stride, 4);
+                                md.indices[i] = u;
+                            }
                         } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
-                            const uint8_t* src = base;
-                            for (size_t i = 0; i < accessor.count; ++i) md.indices[i] = src[i];
+                            for (size_t i = 0; i < iw.count; ++i) {
+                                md.indices[i] = iw.base[i * iw.stride];
+                            }
+                        } else {
+                            md.indices.clear();
                         }
                     }
                 }
@@ -448,7 +517,8 @@ GltfScene loadGLTF(const std::string& path) {
                 // COLOR_0
                 {
                     auto it = prim.attributes.find("COLOR_0");
-                    if (it != prim.attributes.end()) {
+                    if (it != prim.attributes.end() && it->second >= 0 &&
+                        it->second < static_cast<int>(model.accessors.size())) {
                         const auto& accessor = model.accessors[it->second];
                         const bool rgb = accessor.type == TINYGLTF_TYPE_VEC3;
                         if (readAccessorFloats(model, it->second, 4, md.colors) && rgb) {
@@ -542,30 +612,35 @@ GltfScene loadGLTF(const std::string& path) {
         img.width  = gi.width;
         img.height = gi.height;
 
-        if (gi.width > 0 && gi.height > 0 && !gi.image.empty()) {
+        if (gi.width > 0 && gi.height > 0 && gi.width <= 16384 && gi.height <= 16384 &&
+            gi.component >= 1 && gi.component <= 4 && (gi.bits == 8 || gi.bits == 16) && !gi.image.empty()) {
             const size_t px = static_cast<size_t>(gi.width) * static_cast<size_t>(gi.height);
-            img.data.resize(px * 4);
-            const int c = gi.component;
-            const int bits = gi.bits;
-            const uint8_t* src = gi.image.data();
+            const size_t bpc = (gi.bits == 16) ? 2u : 1u;
+            if (gi.image.size() >= px * static_cast<size_t>(gi.component) * bpc) {
+                img.data.resize(px * 4);
+                const int c = gi.component;
+                const int bits = gi.bits;
+                const uint8_t* src = gi.image.data();
 
-            auto get8 = [&](size_t i, int channel) -> uint8_t {
-                if (bits == 16) {
-                    uint16_t v = (reinterpret_cast<const uint16_t*>(src))[i * c + channel];
-                    return static_cast<uint8_t>(v >> 8);
+                auto get8 = [&](size_t i, int channel) -> uint8_t {
+                    if (bits == 16) {
+                        uint16_t v = 0;
+                        std::memcpy(&v, src + (i * static_cast<size_t>(c) + static_cast<size_t>(channel)) * 2u, 2);
+                        return static_cast<uint8_t>(v >> 8);
+                    }
+                    return src[i * static_cast<size_t>(c) + static_cast<size_t>(channel)];
+                };
+                for (size_t i = 0; i < px; ++i) {
+                    uint8_t r = 0, g = 0, b = 0, a = 255;
+                    if (c >= 1) r = get8(i, 0);
+                    if (c >= 2) g = get8(i, 1); else g = r;
+                    if (c >= 3) b = get8(i, 2); else b = r;
+                    if (c >= 4) a = get8(i, 3);
+                    img.data[i*4 + 0] = r;
+                    img.data[i*4 + 1] = g;
+                    img.data[i*4 + 2] = b;
+                    img.data[i*4 + 3] = a;
                 }
-                return src[i * c + channel];
-            };
-            for (size_t i = 0; i < px; ++i) {
-                uint8_t r = 0, g = 0, b = 0, a = 255;
-                if (c >= 1) r = get8(i, 0);
-                if (c >= 2) g = get8(i, 1); else g = r;
-                if (c >= 3) b = get8(i, 2); else b = r;
-                if (c >= 4) a = get8(i, 3);
-                img.data[i*4 + 0] = r;
-                img.data[i*4 + 1] = g;
-                img.data[i*4 + 2] = b;
-                img.data[i*4 + 3] = a;
             }
         }
         scene.images.push_back(std::move(img));
@@ -639,6 +714,7 @@ GltfScene loadGLTF(const std::string& path) {
             else if (gch.target_path == "scale")    ch.path = AnimChannel::Path::Scale;
             else continue;
 
+            if (gch.sampler < 0 || static_cast<size_t>(gch.sampler) >= ganim.samplers.size()) continue;
             const auto& gs = ganim.samplers[gch.sampler];
             if (gs.interpolation == "STEP") ch.interp = AnimChannel::Interp::Step;
             else if (gs.interpolation == "CUBICSPLINE") ch.interp = AnimChannel::Interp::CubicSpline;
