@@ -370,6 +370,18 @@ bool MeshEdgebreakerDecoderImpl<TraversalDecoder>::DecodeConnectivity() {
     return false;  // Split symbols are a sub-set of all symbols.
   }
 
+  // Bound pre-allocation against remaining compressed payload to prevent
+  // tiny crafted inputs from triggering multi-gigabyte OOM allocations.
+  const uint64_t rem_bytes = static_cast<uint64_t>(decoder_->buffer()->remaining_size());
+  const uint64_t max_plausible =
+      std::min<uint64_t>(100000000ULL, (rem_bytes + 1ULL) * 1024ULL);
+  if (static_cast<uint64_t>(num_faces) > max_plausible ||
+      static_cast<uint64_t>(num_encoded_vertices_) +
+              static_cast<uint64_t>(num_encoded_split_symbols) >
+          max_plausible) {
+    return false;
+  }
+
   // Decode topology (connectivity).
   vertex_traversal_length_.clear();
   corner_table_ = std::unique_ptr<CornerTable>(new CornerTable());

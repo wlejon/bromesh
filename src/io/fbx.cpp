@@ -10,6 +10,135 @@
 
 namespace bromesh {
 
+namespace {
+
+bool readU32LE(const uint8_t* data, size_t size, size_t& pos, uint32_t& out) {
+    if (pos > size || size - pos < 4) return false;
+    out = static_cast<uint32_t>(data[pos]) |
+          (static_cast<uint32_t>(data[pos + 1]) << 8) |
+          (static_cast<uint32_t>(data[pos + 2]) << 16) |
+          (static_cast<uint32_t>(data[pos + 3]) << 24);
+    pos += 4;
+    return true;
+}
+
+bool readU64LE(const uint8_t* data, size_t size, size_t& pos, uint64_t& out) {
+    if (pos > size || size - pos < 8) return false;
+    uint32_t lo = 0, hi = 0;
+    readU32LE(data, size, pos, lo);
+    readU32LE(data, size, pos, hi);
+    out = static_cast<uint64_t>(lo) | (static_cast<uint64_t>(hi) << 32);
+    return true;
+}
+
+// OpenFBX's binary reader advances cursor->current without bounds checks on
+// scalar properties and only checks `cursor->current == cursor->end`. Validate
+// the entire binary FBX record/property structure strictly before calling it.
+bool validateBinaryRecordList(const uint8_t* data, size_t endLimit, bool is64, size_t& pos,
+                              int depth, size_t& totalRecords) {
+    if (depth > 64) return false;
+    const size_t nullRecordLen = is64 ? 25u : 13u;
+    while (pos < endLimit) {
+        if (++totalRecords > 2000000u) return false;
+        if (endLimit - pos < nullRecordLen) return false;
+        uint64_t endOffset = 0, numProps = 0, propListLen = 0;
+        if (is64) {
+            if (!readU64LE(data, endLimit, pos, endOffset) ||
+                !readU64LE(data, endLimit, pos, numProps) ||
+                !readU64LE(data, endLimit, pos, propListLen)) return false;
+        } else {
+            uint32_t eo = 0, np = 0, pl = 0;
+            if (!readU32LE(data, endLimit, pos, eo) ||
+                !readU32LE(data, endLimit, pos, np) ||
+                !readU32LE(data, endLimit, pos, pl)) return false;
+            endOffset = eo;
+            numProps = np;
+            propListLen = pl;
+        }
+        if (pos >= endLimit) return false;
+        const uint8_t nameLen = data[pos++];
+        if (endOffset == 0 && numProps == 0 && propListLen == 0 && nameLen == 0) {
+            return true;  // Null sentinel record terminates this list.
+        }
+        if (endOffset > endLimit || endOffset < pos + nameLen) return false;
+        if (endLimit - pos < nameLen) return false;
+        pos += nameLen;
+        if (propListLen > endOffset - pos) return false;
+        const size_t propEnd = pos + static_cast<size_t>(propListLen);
+        if (numProps > propListLen) return false;
+        for (uint64_t i = 0; i < numProps; ++i) {
+            if (pos >= propEnd) return false;
+            const char type = static_cast<char>(data[pos++]);
+            size_t need = 0;
+            switch (type) {
+                case 'C': need = 1; break;
+                case 'Y': need = 2; break;
+                case 'I':
+                case 'F': need = 4; break;
+                case 'D':
+                case 'L': need = 8; break;
+                case 'S':
+                case 'R': {
+                    uint32_t len = 0;
+                    if (!readU32LE(data, propEnd, pos, len)) return false;
+                    need = len;
+                    break;
+                }
+                case 'b':
+                case 'c':
+                case 'f':
+                case 'd':
+                case 'l':
+                case 'i': {
+                    uint32_t arrLen = 0, enc = 0, compLen = 0;
+                    if (!readU32LE(data, propEnd, pos, arrLen) ||
+                        !readU32LE(data, propEnd, pos, enc) ||
+                        !readU32LE(data, propEnd, pos, compLen)) return false;
+                    if (enc != 0 && enc != 1) return false;
+                    const size_t elemBytes = (type == 'b' || type == 'c') ? 1u
+                                           : (type == 'f' || type == 'i') ? 4u : 8u;
+                    if (enc == 0) {
+                        if (arrLen > (propEnd - pos) / elemBytes) return false;
+                        need = static_cast<size_t>(arrLen) * elemBytes;
+                    } else {
+                        if (arrLen > 100000000u) return false;
+                        need = compLen;
+                    }
+                    break;
+                }
+                default:
+                    return false;
+            }
+            if (propEnd - pos < need) return false;
+            pos += need;
+        }
+        if (pos != propEnd) return false;
+        if (pos < endOffset) {
+            if (!validateBinaryRecordList(data, static_cast<size_t>(endOffset), is64, pos, depth + 1, totalRecords)) {
+                return false;
+            }
+            if (pos != endOffset) return false;
+        }
+    }
+    return true;
+}
+
+bool validateBinaryFbx(const uint8_t* data, size_t size) {
+    if (size < 27) return false;
+    static constexpr uint8_t kMagic[23] = {
+        'K','a','y','d','a','r','a',' ','F','B','X',' ','B','i','n','a','r','y',' ',' ',0x00,0x1a,0x00
+    };
+    if (std::memcmp(data, kMagic, 23) != 0) return false;
+    size_t pos = 23;
+    uint32_t version = 0;
+    if (!readU32LE(data, size, pos, version) || version < 6100 || version > 9999) return false;
+    const bool is64 = version >= 7500;
+    size_t totalRecords = 0;
+    return validateBinaryRecordList(data, size, is64, pos, 0, totalRecords);
+}
+
+}  // namespace
+
 std::vector<MeshData> loadFBX(const std::string& path) {
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return {};
@@ -26,8 +155,28 @@ std::vector<MeshData> loadFBX(const std::string& path) {
     }
     std::fclose(f);
 
+    const bool isBinary = data.size() >= 18 && std::memcmp(data.data(), "Kaydara FBX Binary", 18) == 0;
+    if (isBinary) {
+        if (!validateBinaryFbx(data.data(), data.size())) {
+            return {};
+        }
+    } else {
+        // OpenFBX requires an ASCII FBXHeaderExtension block and reads *cursor->current
+        // after property loops without checking EOF; pre-validate header presence and
+        // guarantee a trailing newline so line-terminated properties stay in bounds.
+        static constexpr char kHeader[] = "FBXHeaderExtension";
+        const auto* begin = reinterpret_cast<const char*>(data.data());
+        const auto* end = begin + data.size();
+        if (std::search(begin, end, kHeader, kHeader + sizeof(kHeader) - 1) == end) {
+            return {};
+        }
+        if (data.empty() || data.back() != '\n') {
+            data.push_back('\n');
+        }
+    }
+
     ofbx::IScene* scene = ofbx::load(
-        data.data(), static_cast<ofbx::usize>(fileSize),
+        data.data(), static_cast<ofbx::usize>(data.size()),
         static_cast<ofbx::u16>(ofbx::LoadFlags::NONE));
 
     if (!scene) return {};
