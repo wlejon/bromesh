@@ -1974,12 +1974,13 @@ static int par__simplex_noise(int64_t seed, struct osn_context** ctx)
     for (i = 0; i < 256; i++) {
         source[i] = (int16_t) i;
     }
-    seed = seed * 6364136223846793005LL + 1442695040888963407LL;
-    seed = seed * 6364136223846793005LL + 1442695040888963407LL;
-    seed = seed * 6364136223846793005LL + 1442695040888963407LL;
+    uint64_t useed = (uint64_t) seed;
+    useed = useed * 6364136223846793005ULL + 1442695040888963407ULL;
+    useed = useed * 6364136223846793005ULL + 1442695040888963407ULL;
+    useed = useed * 6364136223846793005ULL + 1442695040888963407ULL;
     for (i = 255; i >= 0; i--) {
-        seed = seed * 6364136223846793005LL + 1442695040888963407LL;
-        int r = (int) ((seed + 31) % (i + 1));
+        useed = useed * 6364136223846793005ULL + 1442695040888963407ULL;
+        int r = (int) (((int64_t) (useed + 31ULL)) % (i + 1));
         if (r < 0)
             r += (i + 1);
         perm[i] = source[r];
