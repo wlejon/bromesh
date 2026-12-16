@@ -266,7 +266,10 @@ void initRiggingCore(HostClass& skinCls, HostClass& skelCls, HostClass& jointCls
         proto.def("normalize", 0, [](Value self, std::span<const Value>) -> Value {
             auto* s = unwrapSkinData(self);
             if (!s) return ev::throwTypeError("SkinData.normalize: not an instance");
-            for (size_t v = 0; v < s->skin.boneWeights.size(); v += 4) {
+            if (s->skin.boneWeights.size() % 4 != 0) {
+                return ev::throwRangeError("SkinData.normalize: boneWeights length must be a multiple of 4");
+            }
+            for (size_t v = 0; v + 3 < s->skin.boneWeights.size(); v += 4) {
                 float sum = s->skin.boneWeights[v] + s->skin.boneWeights[v+1] +
                             s->skin.boneWeights[v+2] + s->skin.boneWeights[v+3];
                 if (sum > 1e-6f) {

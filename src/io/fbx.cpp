@@ -86,10 +86,14 @@ std::vector<MeshData> loadFBX(const std::string& path) {
                         p.from_vertex + vi - 1,
                         p.from_vertex + vi
                     };
+                    if (indices[0] < 0 || indices[0] >= positions.count ||
+                        indices[1] < 0 || indices[1] >= positions.count ||
+                        indices[2] < 0 || indices[2] >= positions.count) {
+                        continue;
+                    }
 
                     for (int k = 0; k < 3; ++k) {
                         int idx = indices[k];
-                        if (idx < 0 || idx >= positions.count) continue;
                         uint32_t outIdx = static_cast<uint32_t>(mesh.positions.size() / 3);
 
                         // Position
@@ -122,7 +126,7 @@ std::vector<MeshData> loadFBX(const std::string& path) {
                         if (hasUVs) {
                             int uIdx = (uvs.indices && idx < uvs.count) ? uvs.indices[idx] : idx;
                             uIdx = decodeFbxIdx(uIdx);
-                            if (uIdx >= 0 && uIdx < uvs.count) {
+                            if (idx < uvs.count && uIdx >= 0 && (uvs.indices || uIdx < uvs.count)) {
                                 mesh.uvs.push_back(uvs.values[uIdx].x);
                                 mesh.uvs.push_back(uvs.values[uIdx].y);
                             } else {
@@ -134,7 +138,7 @@ std::vector<MeshData> loadFBX(const std::string& path) {
                         if (hasColors) {
                             int cIdx = (colors.indices && idx < colors.count) ? colors.indices[idx] : idx;
                             cIdx = decodeFbxIdx(cIdx);
-                            if (cIdx >= 0 && cIdx < colors.count) {
+                            if (idx < colors.count && cIdx >= 0 && (colors.indices || cIdx < colors.count)) {
                                 mesh.colors.push_back(colors.values[cIdx].x);
                                 mesh.colors.push_back(colors.values[cIdx].y);
                                 mesh.colors.push_back(colors.values[cIdx].z);

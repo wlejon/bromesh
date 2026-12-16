@@ -198,13 +198,40 @@ std::string gated(std::string resolved, ev::AccessKind kind) {
     namespace fs = std::filesystem;
     fs::path p(std::u8string(resolved.begin(), resolved.end()));
     std::error_code ec;
-    fs::path canon = fs::weakly_canonical(p, ec);
-    if (ec) {
-        ec.clear();
-        fs::path abs = fs::absolute(p, ec);
-        canon = ec ? p.lexically_normal() : abs.lexically_normal();
+    fs::path cur = fs::absolute(p, ec);
+    if (ec) cur = p;
+    for (int hop = 0; hop < 40; ++hop) {
+        fs::path out;
+        bool restarted = false;
+        for (auto it = cur.begin(); it != cur.end(); ++it) {
+            const fs::path& comp = *it;
+            if (comp == "." || comp.empty()) continue;
+            if (comp == "..") {
+                if (out.has_relative_path()) out = out.parent_path();
+                continue;
+            }
+            out /= comp;
+            if (!out.has_relative_path()) continue;
+            ec.clear();
+            const fs::file_status st = fs::symlink_status(out, ec);
+            if (!ec && fs::is_symlink(st)) {
+                const fs::path target = fs::read_symlink(out, ec);
+                if (!ec) {
+                    fs::path next = target.is_absolute() ? target : (out.parent_path() / target);
+                    ++it;
+                    for (; it != cur.end(); ++it) next /= *it;
+                    cur = std::move(next);
+                    restarted = true;
+                    break;
+                }
+            }
+        }
+        if (!restarted) {
+            cur = out.empty() ? cur : std::move(out);
+            break;
+        }
     }
-    const std::u8string u8 = canon.u8string();
+    const std::u8string u8 = cur.lexically_normal().u8string();
     const std::string subject(u8.begin(), u8.end());
     if (std::string refused = ev::checkAccess(kind, subject); !refused.empty()) {
         ev::throwAccessError(refused, "EACCES", subject);

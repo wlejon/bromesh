@@ -227,20 +227,33 @@ MeshData loadPLY(const std::string& path) {
                 if (numVerts > 65536u || numVerts > (faceDataRemaining - foff) / valSize) break;
 
                 if (numVerts >= 3) {
-                    uint32_t first = readUintVal(fp.valueType, fdata + foff);
-                    uint32_t prev = readUintVal(fp.valueType, fdata + foff + valSize);
-                    for (uint32_t vi = 2; vi < numVerts; ++vi) {
-                        uint32_t curr = readUintVal(fp.valueType, fdata + foff + size_t(vi) * valSize);
-                        mesh.indices.push_back(first);
-                        mesh.indices.push_back(prev);
-                        mesh.indices.push_back(curr);
-                        prev = curr;
+                    bool faceOk = true;
+                    for (uint32_t vi = 0; vi < numVerts; ++vi) {
+                        if (readUintVal(fp.valueType, fdata + foff + size_t(vi) * valSize) >= vertexCount) {
+                            faceOk = false;
+                            break;
+                        }
+                    }
+                    if (faceOk) {
+                        uint32_t first = readUintVal(fp.valueType, fdata + foff);
+                        uint32_t prev = readUintVal(fp.valueType, fdata + foff + valSize);
+                        for (uint32_t vi = 2; vi < numVerts; ++vi) {
+                            uint32_t curr = readUintVal(fp.valueType, fdata + foff + size_t(vi) * valSize);
+                            mesh.indices.push_back(first);
+                            mesh.indices.push_back(prev);
+                            mesh.indices.push_back(curr);
+                            prev = curr;
+                        }
                     }
                 }
                 foff += size_t(numVerts) * valSize;
             }
         }
     } else {
+        const size_t asciiBytes = fileData.size() - headerEnd;
+        if (vertexProps.empty() || vertexCount > asciiBytes / vertexProps.size()) {
+            return {};
+        }
         mesh.positions.resize(vertexCount * 3);
         if (hasN) mesh.normals.resize(vertexCount * 3);
         if (hasUV) mesh.uvs.resize(vertexCount * 2);
@@ -283,10 +296,13 @@ MeshData loadPLY(const std::string& path) {
             if (!(ss >> numVerts) || numVerts < 0 || numVerts > 65536) break;
             std::vector<uint32_t> faceVerts(static_cast<size_t>(numVerts));
             bool ok = true;
+            bool inBounds = true;
             for (int i = 0; i < numVerts; ++i) {
                 if (!(ss >> faceVerts[static_cast<size_t>(i)])) { ok = false; break; }
+                if (faceVerts[static_cast<size_t>(i)] >= vertexCount) inBounds = false;
             }
             if (!ok) break;
+            if (!inBounds) continue;
 
             // Fan triangulation
             for (int i = 2; i < numVerts; ++i) {

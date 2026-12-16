@@ -44,31 +44,48 @@ inline void decomposeTRS(const float* m, float t[3], float r[4], float s[3]) {
         cz[0]/s[2], cz[1]/s[2], cz[2]/s[2],
     };
     // rot is column-major 3x3. Convert to quaternion (xyzw).
+    auto setIdentity = [&]() { r[0] = 0; r[1] = 0; r[2] = 0; r[3] = 1; };
     float trace = rot[0] + rot[4] + rot[8];
     if (trace > 0.0f) {
-        float k = std::sqrt(trace + 1.0f) * 2.0f;
-        r[3] = 0.25f * k;
-        r[0] = (rot[5] - rot[7]) / k;
-        r[1] = (rot[6] - rot[2]) / k;
-        r[2] = (rot[1] - rot[3]) / k;
+        float k = std::sqrt(std::max(0.0f, trace + 1.0f)) * 2.0f;
+        if (k > 1e-6f) {
+            r[3] = 0.25f * k;
+            r[0] = (rot[5] - rot[7]) / k;
+            r[1] = (rot[6] - rot[2]) / k;
+            r[2] = (rot[1] - rot[3]) / k;
+        } else {
+            setIdentity();
+        }
     } else if (rot[0] > rot[4] && rot[0] > rot[8]) {
-        float k = std::sqrt(1.0f + rot[0] - rot[4] - rot[8]) * 2.0f;
-        r[3] = (rot[5] - rot[7]) / k;
-        r[0] = 0.25f * k;
-        r[1] = (rot[3] + rot[1]) / k;
-        r[2] = (rot[6] + rot[2]) / k;
+        float k = std::sqrt(std::max(0.0f, 1.0f + rot[0] - rot[4] - rot[8])) * 2.0f;
+        if (k > 1e-6f) {
+            r[3] = (rot[5] - rot[7]) / k;
+            r[0] = 0.25f * k;
+            r[1] = (rot[3] + rot[1]) / k;
+            r[2] = (rot[6] + rot[2]) / k;
+        } else {
+            setIdentity();
+        }
     } else if (rot[4] > rot[8]) {
-        float k = std::sqrt(1.0f + rot[4] - rot[0] - rot[8]) * 2.0f;
-        r[3] = (rot[6] - rot[2]) / k;
-        r[0] = (rot[3] + rot[1]) / k;
-        r[1] = 0.25f * k;
-        r[2] = (rot[7] + rot[5]) / k;
+        float k = std::sqrt(std::max(0.0f, 1.0f + rot[4] - rot[0] - rot[8])) * 2.0f;
+        if (k > 1e-6f) {
+            r[3] = (rot[6] - rot[2]) / k;
+            r[0] = (rot[3] + rot[1]) / k;
+            r[1] = 0.25f * k;
+            r[2] = (rot[7] + rot[5]) / k;
+        } else {
+            setIdentity();
+        }
     } else {
-        float k = std::sqrt(1.0f + rot[8] - rot[0] - rot[4]) * 2.0f;
-        r[3] = (rot[1] - rot[3]) / k;
-        r[0] = (rot[6] + rot[2]) / k;
-        r[1] = (rot[7] + rot[5]) / k;
-        r[2] = 0.25f * k;
+        float k = std::sqrt(std::max(0.0f, 1.0f + rot[8] - rot[0] - rot[4])) * 2.0f;
+        if (k > 1e-6f) {
+            r[3] = (rot[1] - rot[3]) / k;
+            r[0] = (rot[6] + rot[2]) / k;
+            r[1] = (rot[7] + rot[5]) / k;
+            r[2] = 0.25f * k;
+        } else {
+            setIdentity();
+        }
     }
 }
 

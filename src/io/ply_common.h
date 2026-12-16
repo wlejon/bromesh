@@ -125,11 +125,15 @@ inline bool parseHeader(const std::vector<uint8_t>& fileData, PlyHeader& out) {
             else if (fmt == "binary_big_endian") out.format = PlyFormat::BinaryBE;
         } else if (token == "element") {
             std::string ename;
-            size_t ecount;
-            ls >> ename >> ecount;
-            if (ename == "vertex") { out.vertexCount = ecount; inVertex = true; inFace = false; }
-            else if (ename == "face") { out.faceCount = ecount; inFace = true; inVertex = false; }
-            else { inVertex = false; inFace = false; }
+            size_t ecount = 0;
+            if (ls >> ename >> ecount) {
+                if (ename == "vertex") { out.vertexCount = ecount; inVertex = true; inFace = false; }
+                else if (ename == "face") { out.faceCount = ecount; inFace = true; inVertex = false; }
+                else { inVertex = false; inFace = false; }
+            } else {
+                inVertex = false;
+                inFace = false;
+            }
         } else if (token == "property") {
             std::string t1;
             ls >> t1;

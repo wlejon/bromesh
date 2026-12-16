@@ -120,19 +120,29 @@ MeshData loadOBJ(const std::string& path) {
                     mesh.positions.push_back(0); mesh.positions.push_back(0); mesh.positions.push_back(0);
                 }
 
-                // Normal
+                // Normal (pad any earlier vertices if normals appear partially)
                 if (fv.norm >= 0 && static_cast<size_t>(fv.norm) < tempNorm.size() / 3) {
+                    while (mesh.normals.size() < static_cast<size_t>(idx) * 3) {
+                        mesh.normals.push_back(0); mesh.normals.push_back(1); mesh.normals.push_back(0);
+                    }
                     const size_t n = static_cast<size_t>(fv.norm) * 3;
                     mesh.normals.push_back(tempNorm[n + 0]);
                     mesh.normals.push_back(tempNorm[n + 1]);
                     mesh.normals.push_back(tempNorm[n + 2]);
+                } else if (!mesh.normals.empty()) {
+                    mesh.normals.push_back(0); mesh.normals.push_back(1); mesh.normals.push_back(0);
                 }
 
-                // UV
+                // UV (pad any earlier vertices if UVs appear partially)
                 if (fv.uv >= 0 && static_cast<size_t>(fv.uv) < tempUV.size() / 2) {
+                    while (mesh.uvs.size() < static_cast<size_t>(idx) * 2) {
+                        mesh.uvs.push_back(0); mesh.uvs.push_back(0);
+                    }
                     const size_t u = static_cast<size_t>(fv.uv) * 2;
                     mesh.uvs.push_back(tempUV[u + 0]);
                     mesh.uvs.push_back(tempUV[u + 1]);
+                } else if (!mesh.uvs.empty()) {
+                    mesh.uvs.push_back(0); mesh.uvs.push_back(0);
                 }
 
                 return idx;

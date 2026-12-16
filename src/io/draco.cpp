@@ -48,9 +48,19 @@ size_t kindSize(DracoAttribute::Kind k) {
 /// float. Returns false if the conversion is unsupported.
 bool floatsOf(const draco::PointAttribute& att, uint32_t pointCount, int components,
               std::vector<float>& out) {
+    if (!att.IsValid() || components <= 0 || att.num_components() < components) return false;
+    const size_t bufSize = att.buffer()->data_size();
+    const int64_t stride = att.byte_stride();
+    if (stride <= 0) return false;
     out.resize(static_cast<size_t>(pointCount) * components);
     for (uint32_t p = 0; p < pointCount; ++p) {
         const draco::AttributeValueIndex avi = att.mapped_index(draco::PointIndex(p));
+        if (avi.value() >= att.size()) return false;
+        const int64_t bytePos = att.GetBytePos(avi);
+        if (bytePos < 0 || static_cast<size_t>(bytePos) > bufSize ||
+            static_cast<size_t>(stride) > bufSize - static_cast<size_t>(bytePos)) {
+            return false;
+        }
         if (!att.ConvertValue<float>(avi, static_cast<int8_t>(components),
                                      out.data() + static_cast<size_t>(p) * components)) {
             return false;
@@ -117,21 +127,37 @@ DracoDecoded decodeDraco(const uint8_t* data, size_t size) {
     for (int i = 0; i < cloud->num_attributes(); ++i) {
         const draco::PointAttribute* att = cloud->attribute(i);
         DracoAttribute::Kind kind;
-        if (!att || att->num_components() <= 0 || !kindOf(att->data_type(), kind)) continue;
-        DracoAttribute& a = out.attributes.emplace_back();
+        if (!att || !att->IsValid() || att->num_components() <= 0 || !kindOf(att->data_type(), kind)) continue;
+        const int64_t stride = att->byte_stride();
+        const size_t valueBytes = kindSize(kind) * static_cast<size_t>(att->num_components());
+        const size_t bufSize = att->buffer()->data_size();
+        constexpr size_t kMaxDracoAttrBytes = 256u * 1024u * 1024u;
+        if (stride < static_cast<int64_t>(valueBytes) ||
+            (valueBytes > 0 && pointCount > kMaxDracoAttrBytes / valueBytes)) {
+            continue;
+        }
+        DracoAttribute a;
         a.type = typeNameOf(att->attribute_type());
         a.uniqueId = att->unique_id();
         a.components = att->num_components();
         a.kind = kind;
         a.count = pointCount;
-        const size_t valueBytes = kindSize(kind) * static_cast<size_t>(a.components);
         a.bytes.resize(valueBytes * pointCount);
+        bool ok = true;
         for (uint32_t p = 0; p < pointCount; ++p) {
             const draco::AttributeValueIndex avi =
                 att->mapped_index(draco::PointIndex(p));
+            if (avi.value() >= att->size()) { ok = false; break; }
+            const int64_t bytePos = att->GetBytePos(avi);
+            if (bytePos < 0 || static_cast<size_t>(bytePos) > bufSize ||
+                valueBytes > bufSize - static_cast<size_t>(bytePos)) {
+                ok = false;
+                break;
+            }
             std::memcpy(a.bytes.data() + valueBytes * p, att->GetAddress(avi),
                         valueBytes);
         }
+        if (ok) out.attributes.push_back(std::move(a));
     }
 
     // The standard streams, converted to MeshData's shape. First of each

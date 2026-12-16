@@ -355,7 +355,8 @@ GltfScene loadGLTF(const std::string& path) {
                         const auto& bv = model.bufferViews[bvIdx];
                         if (bv.buffer >= 0 && bv.buffer < static_cast<int>(model.buffers.size())) {
                             const auto& buf = model.buffers[bv.buffer];
-                            if (bv.byteOffset + bv.byteLength <= buf.data.size()) {
+                            if (bv.byteOffset <= buf.data.size() &&
+                                bv.byteLength <= buf.data.size() - bv.byteOffset) {
                                 const uint8_t* compressedData = buf.data.data() + bv.byteOffset;
                                 DracoDecoded decoded = decodeDraco(compressedData, bv.byteLength);
                                 if (decoded.ok()) {
