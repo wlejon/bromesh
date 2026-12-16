@@ -217,6 +217,7 @@ add_library(bromesh STATIC
     src/voxel/greedy_mesh.cpp
     src/voxel/voxel_chunk.cpp
     src/voxel/voxel_dag.cpp
+    src/voxel/voxel_dag_ops.cpp
     src/voxel/voxel_dag_voxelize.cpp
 
     # Primitives

@@ -33,7 +33,7 @@ MeshData weldVertices(const MeshData& mesh, float epsilon) {
     const bool hasC = mesh.hasColors();
     const bool hasT = mesh.hasTangents();
 
-    float cellSize = epsilon > 0.0f ? epsilon : 1e-5f;
+    float cellSize = (std::isfinite(epsilon) && epsilon > 0.0f) ? epsilon : 1e-5f;
     float invCell = 1.0f / cellSize;
 
     // Map from grid cell to list of vertex indices that landed in that cell
@@ -123,12 +123,16 @@ MeshData weldVertices(const MeshData& mesh, float epsilon) {
         grid[ck].push_back(static_cast<uint32_t>(i));
     }
 
-    // Remap indices, skip degenerate triangles
+    // Remap indices, skip degenerate or out-of-bounds triangles
     result.indices.reserve(mesh.indices.size());
-    for (size_t t = 0; t < mesh.indices.size(); t += 3) {
-        uint32_t a = oldToNew[mesh.indices[t + 0]];
-        uint32_t b = oldToNew[mesh.indices[t + 1]];
-        uint32_t c = oldToNew[mesh.indices[t + 2]];
+    for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+        uint32_t i0 = mesh.indices[t + 0];
+        uint32_t i1 = mesh.indices[t + 1];
+        uint32_t i2 = mesh.indices[t + 2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
+        uint32_t a = oldToNew[i0];
+        uint32_t b = oldToNew[i1];
+        uint32_t c = oldToNew[i2];
         if (a != b && b != c && a != c) {
             result.indices.push_back(a);
             result.indices.push_back(b);

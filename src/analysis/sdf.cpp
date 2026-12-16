@@ -34,16 +34,27 @@ SDFVolume generateSDF(const MeshData& mesh, int dimX, int dimY, int dimZ,
     if (dimX <= 0 || dimY <= 0 || dimZ <= 0) {
         return vol;
     }
+    const uint64_t totalCells64 =
+        static_cast<uint64_t>(dimX) * static_cast<uint64_t>(dimY) * static_cast<uint64_t>(dimZ);
+    constexpr uint64_t kMaxSdfCells = 64ull * 1024ull * 1024ull;
+    if (totalCells64 == 0 || totalCells64 > kMaxSdfCells ||
+        totalCells64 / static_cast<uint64_t>(dimX) / static_cast<uint64_t>(dimY) != static_cast<uint64_t>(dimZ)) {
+        return vol;
+    }
     vol.dimX = dimX;
     vol.dimY = dimY;
     vol.dimZ = dimZ;
 
-    if (mesh.empty() || mesh.indices.empty()) {
-        vol.field.assign(static_cast<size_t>(dimX) * dimY * dimZ, 1e9f);
+    if (mesh.empty() || mesh.indices.size() < 3) {
+        vol.field.assign(static_cast<size_t>(totalCells64), 1e9f);
         return vol;
     }
 
+    auto finiteVec3 = [](const bromath::Vec3& v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
     bool boundsValid = !bromath::aisEmpty(opts.bounds) &&
+                       finiteVec3(opts.bounds.min) && finiteVec3(opts.bounds.max) &&
                        (opts.bounds.max.x > opts.bounds.min.x) &&
                        (opts.bounds.max.y > opts.bounds.min.y) &&
                        (opts.bounds.max.z > opts.bounds.min.z);
@@ -52,9 +63,18 @@ SDFVolume generateSDF(const MeshData& mesh, int dimX, int dimY, int dimZ,
         bounds = opts.bounds;
     } else {
         bromath::AABB3 meshBounds = computeBBox(mesh);
+        if (!finiteVec3(meshBounds.min) || !finiteVec3(meshBounds.max)) {
+            vol.field.assign(static_cast<size_t>(totalCells64), 1e9f);
+            return vol;
+        }
         bromath::Vec3 ext = bromath::aextent(meshBounds);
         float maxExtent = std::max({ext.x, ext.y, ext.z, 1.0f});
-        float pad = opts.padding * maxExtent;
+        float padding = (std::isfinite(opts.padding) && opts.padding >= 0.0f) ? opts.padding : 0.1f;
+        float pad = padding * maxExtent;
+        if (!std::isfinite(pad)) {
+            vol.field.assign(static_cast<size_t>(totalCells64), 1e9f);
+            return vol;
+        }
         bounds.min = meshBounds.min - bromath::Vec3{pad, pad, pad};
         bounds.max = meshBounds.max + bromath::Vec3{pad, pad, pad};
     }
@@ -95,8 +115,9 @@ SDFVolume generateSDF(const MeshData& mesh, int dimX, int dimY, int dimZ,
                 float p[3] = { px, py, pz };
 
                 RayHit hit = bvh.closestPoint(mesh, p);
+                const size_t cellIdx = (static_cast<size_t>(z) * dimY + y) * dimX + x;
                 if (!hit.hit) {
-                    vol.field[(z * dimY + y) * dimX + x] = 1e9f;
+                    vol.field[cellIdx] = 1e9f;
                     continue;
                 }
 
@@ -127,7 +148,7 @@ SDFVolume generateSDF(const MeshData& mesh, int dimX, int dimY, int dimZ,
                 }
 
                 float sign = inside ? -1.0f : 1.0f;
-                vol.field[(z * dimY + y) * dimX + x] = sign * hit.distance;
+                vol.field[cellIdx] = sign * hit.distance;
             }
         }
     }

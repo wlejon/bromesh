@@ -15,37 +15,37 @@ bromath::AABB3 computeBBox(const MeshData& mesh) {
 }
 
 bool isManifold(const MeshData& mesh) {
-    if (mesh.indices.empty()) return false;
+    const size_t vCount = mesh.vertexCount();
+    const size_t triCount = mesh.triangleCount();
+    if (vCount == 0 || triCount == 0) return false;
 
-    // Weld vertices by position to get canonical vertex indices. Handles
-    // meshes with split vertices (box with per-face normals, sphere seam
-    // duplicates, etc.). The key is a quantized int triple so that values
-    // differing only in ULP — e.g. a seam vertex at theta=2pi whose
-    // computed (cos(2pi), sin(2pi)) is (0.99999994, -8.7e-8) rather than
-    // (1, 0) — canonicalize with their theta=0 counterpart. Using raw
-    // floats + quantized hash (an earlier attempt) created hash-only
-    // collisions but not actual equality, so seam duplicates never merged.
-    auto qi = [](float f) -> int32_t {
-        return static_cast<int32_t>(std::round(f * 10000.0f));
+    auto qi = [](float f) -> int64_t {
+        const double scaled = std::round(static_cast<double>(f) * 10000.0);
+        if (!std::isfinite(scaled)) return 0;
+        constexpr double kMaxCoord = 1e15;
+        if (scaled < -kMaxCoord) return -static_cast<int64_t>(kMaxCoord);
+        if (scaled > kMaxCoord) return static_cast<int64_t>(kMaxCoord);
+        return static_cast<int64_t>(scaled);
     };
     struct Vec3iHash {
-        size_t operator()(const std::tuple<int32_t,int32_t,int32_t>& v) const {
-            size_t h = std::hash<int32_t>{}(std::get<0>(v));
-            h ^= std::hash<int32_t>{}(std::get<1>(v)) + 0x9e3779b9 + (h << 6) + (h >> 2);
-            h ^= std::hash<int32_t>{}(std::get<2>(v)) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        size_t operator()(const std::tuple<int64_t,int64_t,int64_t>& v) const {
+            size_t h = std::hash<int64_t>{}(std::get<0>(v));
+            h ^= std::hash<int64_t>{}(std::get<1>(v)) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= std::hash<int64_t>{}(std::get<2>(v)) + 0x9e3779b9 + (h << 6) + (h >> 2);
             return h;
         }
     };
 
-    std::unordered_map<std::tuple<int32_t,int32_t,int32_t>, uint32_t, Vec3iHash> posMap;
-    std::vector<uint32_t> canonicalId(mesh.vertexCount());
+    std::unordered_map<std::tuple<int64_t,int64_t,int64_t>, uint32_t, Vec3iHash> posMap;
+    std::vector<uint32_t> canonicalId(vCount);
     uint32_t nextId = 0;
 
-    for (size_t v = 0; v < mesh.vertexCount(); ++v) {
-        auto key = std::make_tuple(
-            qi(mesh.positions[v*3]),
-            qi(mesh.positions[v*3+1]),
-            qi(mesh.positions[v*3+2]));
+    for (size_t v = 0; v < vCount; ++v) {
+        float px = mesh.positions[v*3];
+        float py = mesh.positions[v*3+1];
+        float pz = mesh.positions[v*3+2];
+        if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz)) return false;
+        auto key = std::make_tuple(qi(px), qi(py), qi(pz));
         auto it = posMap.find(key);
         if (it == posMap.end()) {
             canonicalId[v] = nextId;
@@ -57,14 +57,13 @@ bool isManifold(const MeshData& mesh) {
 
     // Build edge map with canonical IDs
     std::unordered_map<uint64_t, int> edgeCount;
-    size_t triCount = mesh.triangleCount();
 
     for (size_t t = 0; t < triCount; ++t) {
-        uint32_t v[3] = {
-            canonicalId[mesh.indices[t * 3 + 0]],
-            canonicalId[mesh.indices[t * 3 + 1]],
-            canonicalId[mesh.indices[t * 3 + 2]]
-        };
+        uint32_t i0 = mesh.indices[t * 3 + 0];
+        uint32_t i1 = mesh.indices[t * 3 + 1];
+        uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) return false;
+        uint32_t v[3] = { canonicalId[i0], canonicalId[i1], canonicalId[i2] };
         for (int e = 0; e < 3; ++e) {
             uint32_t a = v[e];
             uint32_t b = v[(e + 1) % 3];

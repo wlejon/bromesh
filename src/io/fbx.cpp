@@ -165,9 +165,11 @@ std::vector<MeshData> loadFBX(const std::string& path) {
         // after property loops without checking EOF; pre-validate header presence and
         // guarantee a trailing newline so line-terminated properties stay in bounds.
         static constexpr char kHeader[] = "FBXHeaderExtension";
+        static constexpr char kVersion[] = "FBXVersion";
         const auto* begin = reinterpret_cast<const char*>(data.data());
         const auto* end = begin + data.size();
-        if (std::search(begin, end, kHeader, kHeader + sizeof(kHeader) - 1) == end) {
+        if (std::search(begin, end, kHeader, kHeader + sizeof(kHeader) - 1) == end ||
+            std::search(begin, end, kVersion, kVersion + sizeof(kVersion) - 1) == end) {
             return {};
         }
         if (data.empty() || data.back() != '\n') {

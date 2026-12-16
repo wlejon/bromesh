@@ -1,5 +1,6 @@
 #include "bromesh/manipulation/smooth.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -17,6 +18,7 @@ static std::vector<std::vector<uint32_t>> buildAdjacency(const MeshData& mesh) {
             mesh.indices[t * 3 + 1],
             mesh.indices[t * 3 + 2]
         };
+        if (v[0] >= vertCount || v[1] >= vertCount || v[2] >= vertCount) continue;
         for (int i = 0; i < 3; ++i) {
             uint32_t a = v[i], b = v[(i + 1) % 3];
             auto addUnique = [](std::vector<uint32_t>& list, uint32_t val) {
@@ -69,11 +71,12 @@ static void applyLaplacianStep(MeshData& mesh,
 }
 
 void smoothLaplacian(MeshData& mesh, float lambda, int iterations) {
-    if (mesh.empty() || mesh.indices.empty() || iterations <= 0) return;
+    if (mesh.empty() || mesh.indices.empty() || iterations <= 0 || !std::isfinite(lambda)) return;
+    const int capped = std::min(iterations, 1000);
 
     auto adj = buildAdjacency(mesh);
 
-    for (int i = 0; i < iterations; ++i)
+    for (int i = 0; i < capped; ++i)
         applyLaplacianStep(mesh, adj, lambda);
 
     // Recompute normals
@@ -85,6 +88,7 @@ void smoothLaplacian(MeshData& mesh, float lambda, int iterations) {
             uint32_t i0 = mesh.indices[t*3+0];
             uint32_t i1 = mesh.indices[t*3+1];
             uint32_t i2 = mesh.indices[t*3+2];
+            if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
             float e1x = mesh.positions[i1*3+0]-mesh.positions[i0*3+0];
             float e1y = mesh.positions[i1*3+1]-mesh.positions[i0*3+1];
             float e1z = mesh.positions[i1*3+2]-mesh.positions[i0*3+2];
@@ -109,11 +113,13 @@ void smoothLaplacian(MeshData& mesh, float lambda, int iterations) {
 }
 
 void smoothTaubin(MeshData& mesh, float lambda, float mu, int iterations) {
-    if (mesh.empty() || mesh.indices.empty() || iterations <= 0) return;
+    if (mesh.empty() || mesh.indices.empty() || iterations <= 0 ||
+        !std::isfinite(lambda) || !std::isfinite(mu)) return;
+    const int capped = std::min(iterations, 1000);
 
     auto adj = buildAdjacency(mesh);
 
-    for (int i = 0; i < iterations; ++i) {
+    for (int i = 0; i < capped; ++i) {
         applyLaplacianStep(mesh, adj, lambda); // Shrink
         applyLaplacianStep(mesh, adj, mu);     // Inflate (mu is negative)
     }
@@ -127,6 +133,7 @@ void smoothTaubin(MeshData& mesh, float lambda, float mu, int iterations) {
             uint32_t i0 = mesh.indices[t*3+0];
             uint32_t i1 = mesh.indices[t*3+1];
             uint32_t i2 = mesh.indices[t*3+2];
+            if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
             float e1x = mesh.positions[i1*3+0]-mesh.positions[i0*3+0];
             float e1y = mesh.positions[i1*3+1]-mesh.positions[i0*3+1];
             float e1z = mesh.positions[i1*3+2]-mesh.positions[i0*3+2];

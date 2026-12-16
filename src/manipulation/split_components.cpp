@@ -17,10 +17,16 @@ std::vector<MeshData> splitConnectedComponents(const MeshData& mesh) {
 
     // Build adjacency: for each vertex, which triangles reference it
     std::vector<std::vector<uint32_t>> vertToTris(vCount);
+    std::vector<uint8_t> validTri(triCount, 0);
     for (size_t t = 0; t < triCount; ++t) {
-        vertToTris[mesh.indices[t * 3 + 0]].push_back(static_cast<uint32_t>(t));
-        vertToTris[mesh.indices[t * 3 + 1]].push_back(static_cast<uint32_t>(t));
-        vertToTris[mesh.indices[t * 3 + 2]].push_back(static_cast<uint32_t>(t));
+        uint32_t i0 = mesh.indices[t * 3 + 0];
+        uint32_t i1 = mesh.indices[t * 3 + 1];
+        uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
+        validTri[t] = 1;
+        vertToTris[i0].push_back(static_cast<uint32_t>(t));
+        vertToTris[i1].push_back(static_cast<uint32_t>(t));
+        vertToTris[i2].push_back(static_cast<uint32_t>(t));
     }
 
     // BFS to find connected components of triangles
@@ -28,7 +34,7 @@ std::vector<MeshData> splitConnectedComponents(const MeshData& mesh) {
     std::vector<std::vector<uint32_t>> components; // each is a list of triangle indices
 
     for (size_t t = 0; t < triCount; ++t) {
-        if (visited[t]) continue;
+        if (visited[t] || !validTri[t]) continue;
 
         std::vector<uint32_t> comp;
         std::queue<uint32_t> q;

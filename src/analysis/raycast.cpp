@@ -103,18 +103,24 @@ RayHit raycast(const MeshData& mesh,
                const float* origin, const float* direction,
                float maxDistance) {
     RayHit result;
-    if (mesh.empty() || mesh.indices.empty() || !origin || !direction) return result;
+    if (mesh.empty() || mesh.indices.size() < 3 || !origin || !direction) return result;
+    if (!std::isfinite(origin[0]) || !std::isfinite(origin[1]) || !std::isfinite(origin[2]) ||
+        !std::isfinite(direction[0]) || !std::isfinite(direction[1]) || !std::isfinite(direction[2])) {
+        return result;
+    }
 
-    float bestT = (maxDistance > 0.0f) ? maxDistance : std::numeric_limits<float>::max();
+    float bestT = (maxDistance > 0.0f && std::isfinite(maxDistance)) ? maxDistance : std::numeric_limits<float>::max();
     float bestU = 0, bestV = 0;
     uint32_t bestTri = 0;
     bool found = false;
 
     const size_t triCount = mesh.triangleCount();
+    const size_t vCount = mesh.vertexCount();
     for (size_t tri = 0; tri < triCount; ++tri) {
         uint32_t i0 = mesh.indices[tri*3+0];
         uint32_t i1 = mesh.indices[tri*3+1];
         uint32_t i2 = mesh.indices[tri*3+2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
 
         float t, u, v;
         if (rayTriangle(origin, direction,
@@ -138,16 +144,22 @@ std::vector<RayHit> raycastAll(const MeshData& mesh,
                                 const float* origin, const float* direction,
                                 float maxDistance) {
     std::vector<RayHit> results;
-    if (mesh.empty() || mesh.indices.empty() || !origin || !direction) return results;
+    if (mesh.empty() || mesh.indices.size() < 3 || !origin || !direction) return results;
+    if (!std::isfinite(origin[0]) || !std::isfinite(origin[1]) || !std::isfinite(origin[2]) ||
+        !std::isfinite(direction[0]) || !std::isfinite(direction[1]) || !std::isfinite(direction[2])) {
+        return results;
+    }
 
-    float maxT = (maxDistance > 0.0f) ? maxDistance : std::numeric_limits<float>::max();
+    float maxT = (maxDistance > 0.0f && std::isfinite(maxDistance)) ? maxDistance : std::numeric_limits<float>::max();
 
     const size_t triCount = mesh.triangleCount();
+    const size_t vCount = mesh.vertexCount();
     results.reserve(16);
     for (size_t tri = 0; tri < triCount; ++tri) {
         uint32_t i0 = mesh.indices[tri*3+0];
         uint32_t i1 = mesh.indices[tri*3+1];
         uint32_t i2 = mesh.indices[tri*3+2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
 
         float t, u, v;
         if (rayTriangle(origin, direction,
@@ -169,15 +181,21 @@ std::vector<RayHit> raycastAll(const MeshData& mesh,
 bool raycastTest(const MeshData& mesh,
                  const float* origin, const float* direction,
                  float maxDistance) {
-    if (mesh.empty() || mesh.indices.empty() || !origin || !direction) return false;
+    if (mesh.empty() || mesh.indices.size() < 3 || !origin || !direction) return false;
+    if (!std::isfinite(origin[0]) || !std::isfinite(origin[1]) || !std::isfinite(origin[2]) ||
+        !std::isfinite(direction[0]) || !std::isfinite(direction[1]) || !std::isfinite(direction[2])) {
+        return false;
+    }
 
-    float maxT = (maxDistance > 0.0f) ? maxDistance : std::numeric_limits<float>::max();
+    float maxT = (maxDistance > 0.0f && std::isfinite(maxDistance)) ? maxDistance : std::numeric_limits<float>::max();
 
     const size_t triCount = mesh.triangleCount();
+    const size_t vCount = mesh.vertexCount();
     for (size_t tri = 0; tri < triCount; ++tri) {
         uint32_t i0 = mesh.indices[tri*3+0];
         uint32_t i1 = mesh.indices[tri*3+1];
         uint32_t i2 = mesh.indices[tri*3+2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
 
         float t, u, v;
         if (rayTriangle(origin, direction,
@@ -215,7 +233,8 @@ static void closestPointOnTriangle(
 
     float vc = d1*d4 - d3*d2;
     if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
-        float v2 = d1 / (d1 - d3);
+        float denomEdge = d1 - d3;
+        float v2 = (denomEdge > 1e-20f) ? (d1 / denomEdge) : 0.0f;
         outU = 1-v2; outV = v2; outW = 0;
         outPt[0]=a[0]+v2*ab[0]; outPt[1]=a[1]+v2*ab[1]; outPt[2]=a[2]+v2*ab[2]; return;
     }
@@ -230,19 +249,26 @@ static void closestPointOnTriangle(
 
     float vb = d5*d2 - d1*d6;
     if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
-        float w2 = d2 / (d2 - d6);
+        float denomEdge = d2 - d6;
+        float w2 = (denomEdge > 1e-20f) ? (d2 / denomEdge) : 0.0f;
         outU = 1-w2; outV = 0; outW = w2;
         outPt[0]=a[0]+w2*ac[0]; outPt[1]=a[1]+w2*ac[1]; outPt[2]=a[2]+w2*ac[2]; return;
     }
 
     float va = d3*d6 - d5*d4;
     if (va <= 0.0f && (d4-d3) >= 0.0f && (d5-d6) >= 0.0f) {
-        float w2 = (d4-d3) / ((d4-d3)+(d5-d6));
+        float denomEdge = (d4-d3)+(d5-d6);
+        float w2 = (denomEdge > 1e-20f) ? ((d4-d3) / denomEdge) : 0.0f;
         outU = 0; outV = 1-w2; outW = w2;
         outPt[0]=b[0]+w2*(c[0]-b[0]); outPt[1]=b[1]+w2*(c[1]-b[1]); outPt[2]=b[2]+w2*(c[2]-b[2]); return;
     }
 
-    float denom = 1.0f / (va + vb + vc);
+    float sum = va + vb + vc;
+    if (!std::isfinite(sum) || std::fabs(sum) < 1e-20f) {
+        outU = 1; outV = 0; outW = 0;
+        outPt[0]=a[0]; outPt[1]=a[1]; outPt[2]=a[2]; return;
+    }
+    float denom = 1.0f / sum;
     float v2 = vb * denom;
     float w2 = vc * denom;
     outU = 1-v2-w2; outV = v2; outW = w2;
@@ -253,15 +279,18 @@ static void closestPointOnTriangle(
 
 RayHit closestPoint(const MeshData& mesh, const float* point) {
     RayHit result;
-    if (mesh.empty() || mesh.indices.empty() || !point) return result;
+    if (mesh.empty() || mesh.indices.size() < 3 || !point) return result;
+    if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) return result;
 
     float bestDistSq = std::numeric_limits<float>::max();
 
     const size_t triCount = mesh.triangleCount();
+    const size_t vCount = mesh.vertexCount();
     for (size_t tri = 0; tri < triCount; ++tri) {
         uint32_t i0 = mesh.indices[tri*3+0];
         uint32_t i1 = mesh.indices[tri*3+1];
         uint32_t i2 = mesh.indices[tri*3+2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
 
         float u, v, w, cp[3];
         closestPointOnTriangle(point,

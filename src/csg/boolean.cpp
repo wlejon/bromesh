@@ -18,19 +18,29 @@ namespace bromesh {
 static manifold::MeshGL toMeshGL(const MeshData& mesh) {
     // Quantize positions to find duplicates
     struct PosKey {
-        int32_t x, y, z;
+        int64_t x, y, z;
         bool operator==(const PosKey& o) const { return x == o.x && y == o.y && z == o.z; }
     };
     struct PosKeyHash {
         size_t operator()(const PosKey& k) const {
-            return std::hash<int32_t>()(k.x) * 73856093ULL ^
-                   std::hash<int32_t>()(k.y) * 19349663ULL ^
-                   std::hash<int32_t>()(k.z) * 83492791ULL;
+            return std::hash<int64_t>()(k.x) * 73856093ULL ^
+                   std::hash<int64_t>()(k.y) * 19349663ULL ^
+                   std::hash<int64_t>()(k.z) * 83492791ULL;
         }
     };
 
-    const float quantScale = 1e5f;
+    const double quantScale = 1e5;
     size_t origVertCount = mesh.vertexCount();
+    if (origVertCount == 0 || mesh.indices.size() < 3) return {};
+
+    auto quantize = [&](float v) -> int64_t {
+        const double scaled = std::round(static_cast<double>(v) * quantScale);
+        if (!std::isfinite(scaled)) return 0;
+        constexpr double kMaxCoord = 1e15;
+        if (scaled < -kMaxCoord) return -static_cast<int64_t>(kMaxCoord);
+        if (scaled > kMaxCoord) return static_cast<int64_t>(kMaxCoord);
+        return static_cast<int64_t>(scaled);
+    };
 
     std::unordered_map<PosKey, uint32_t, PosKeyHash> posMap;
     std::vector<uint32_t> remap(origVertCount);
@@ -38,20 +48,22 @@ static manifold::MeshGL toMeshGL(const MeshData& mesh) {
     uint32_t uniqueCount = 0;
 
     for (size_t v = 0; v < origVertCount; ++v) {
-        PosKey key{
-            static_cast<int32_t>(std::round(mesh.positions[v * 3 + 0] * quantScale)),
-            static_cast<int32_t>(std::round(mesh.positions[v * 3 + 1] * quantScale)),
-            static_cast<int32_t>(std::round(mesh.positions[v * 3 + 2] * quantScale))
-        };
+        float px = mesh.positions[v * 3 + 0];
+        float py = mesh.positions[v * 3 + 1];
+        float pz = mesh.positions[v * 3 + 2];
+        if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz)) {
+            return {};
+        }
+        PosKey key{ quantize(px), quantize(py), quantize(pz) };
         auto it = posMap.find(key);
         if (it != posMap.end()) {
             remap[v] = it->second;
         } else {
             remap[v] = uniqueCount;
             posMap[key] = uniqueCount;
-            uniquePositions.push_back(mesh.positions[v * 3 + 0]);
-            uniquePositions.push_back(mesh.positions[v * 3 + 1]);
-            uniquePositions.push_back(mesh.positions[v * 3 + 2]);
+            uniquePositions.push_back(px);
+            uniquePositions.push_back(py);
+            uniquePositions.push_back(pz);
             uniqueCount++;
         }
     }
@@ -60,9 +72,16 @@ static manifold::MeshGL toMeshGL(const MeshData& mesh) {
     gl.numProp = 3;
     gl.vertProperties = std::move(uniquePositions);
 
-    gl.triVerts.resize(mesh.indices.size());
-    for (size_t i = 0; i < mesh.indices.size(); ++i) {
-        gl.triVerts[i] = remap[mesh.indices[i]];
+    const size_t triCount = mesh.indices.size() / 3;
+    gl.triVerts.reserve(triCount * 3);
+    for (size_t t = 0; t < triCount; ++t) {
+        uint32_t i0 = mesh.indices[t * 3 + 0];
+        uint32_t i1 = mesh.indices[t * 3 + 1];
+        uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 >= origVertCount || i1 >= origVertCount || i2 >= origVertCount) return {};
+        gl.triVerts.push_back(remap[i0]);
+        gl.triVerts.push_back(remap[i1]);
+        gl.triVerts.push_back(remap[i2]);
     }
 
     return gl;
@@ -105,10 +124,14 @@ MeshData booleanOp(const MeshData& a, const MeshData& b, BooleanOp op) {
     if (a.empty() || b.empty()) return {};
 
     try {
-        manifold::Manifold mA(toMeshGL(a));
+        manifold::MeshGL glA = toMeshGL(a);
+        if (glA.triVerts.empty()) return {};
+        manifold::Manifold mA(glA);
         if (mA.Status() != manifold::Manifold::Error::NoError) return {};
 
-        manifold::Manifold mB(toMeshGL(b));
+        manifold::MeshGL glB = toMeshGL(b);
+        if (glB.triVerts.empty()) return {};
+        manifold::Manifold mB(glB);
         if (mB.Status() != manifold::Manifold::Error::NoError) return {};
 
         manifold::Manifold result = mA.Boolean(mB, toOpType(op));
@@ -145,9 +168,15 @@ std::pair<MeshData, MeshData> splitByPlane(const MeshData& mesh,
                                            float offset) {
 #ifdef BROMESH_HAS_MANIFOLD
     if (mesh.empty()) return {};
+    if (!std::isfinite(nx) || !std::isfinite(ny) || !std::isfinite(nz) || !std::isfinite(offset)) {
+        return {};
+    }
+    if (nx * nx + ny * ny + nz * nz <= 1e-20f) return {};
 
     try {
-        manifold::Manifold m(toMeshGL(mesh));
+        manifold::MeshGL gl = toMeshGL(mesh);
+        if (gl.triVerts.empty()) return {};
+        manifold::Manifold m(gl);
         if (m.Status() != manifold::Manifold::Error::NoError) return {};
 
         auto [top, bottom] = m.SplitByPlane(

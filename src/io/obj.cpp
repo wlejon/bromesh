@@ -1,5 +1,6 @@
 #include "bromesh/io/obj.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -32,22 +33,22 @@ MeshData loadOBJ(const std::string& path) {
         if (line[0] == 'v' && line[1] == ' ') {
             float x, y, z;
             if (std::sscanf(line + 2, "%f %f %f", &x, &y, &z) == 3) {
-                tempPos.push_back(x);
-                tempPos.push_back(y);
-                tempPos.push_back(z);
+                tempPos.push_back(std::isfinite(x) ? x : 0.0f);
+                tempPos.push_back(std::isfinite(y) ? y : 0.0f);
+                tempPos.push_back(std::isfinite(z) ? z : 0.0f);
             }
         } else if (line[0] == 'v' && line[1] == 'n' && line[2] == ' ') {
             float x, y, z;
             if (std::sscanf(line + 3, "%f %f %f", &x, &y, &z) == 3) {
-                tempNorm.push_back(x);
-                tempNorm.push_back(y);
-                tempNorm.push_back(z);
+                tempNorm.push_back(std::isfinite(x) ? x : 0.0f);
+                tempNorm.push_back(std::isfinite(y) ? y : 1.0f);
+                tempNorm.push_back(std::isfinite(z) ? z : 0.0f);
             }
         } else if (line[0] == 'v' && line[1] == 't' && line[2] == ' ') {
             float u, v;
             if (std::sscanf(line + 3, "%f %f", &u, &v) == 2) {
-                tempUV.push_back(u);
-                tempUV.push_back(v);
+                tempUV.push_back(std::isfinite(u) ? u : 0.0f);
+                tempUV.push_back(std::isfinite(v) ? v : 0.0f);
             }
         } else if (line[0] == 'f' && line[1] == ' ') {
             // Parse face vertices
@@ -64,11 +65,14 @@ MeshData loadOBJ(const std::string& path) {
                 int vals[3] = {0, 0, 0};
                 bool hasDoubleSlash = token.find("//") != std::string::npos;
 
+                auto toZeroBased = [](int oneBased) -> int {
+                    return oneBased > 0 ? oneBased - 1 : -1;
+                };
                 if (hasDoubleSlash) {
                     // v//vn
                     if (std::sscanf(token.c_str(), "%d//%d", &vals[0], &vals[2]) >= 2) {
-                        fv.pos = vals[0] - 1;
-                        fv.norm = vals[2] - 1;
+                        fv.pos = toZeroBased(vals[0]);
+                        fv.norm = toZeroBased(vals[2]);
                     }
                 } else {
                     // Count slashes
@@ -78,20 +82,20 @@ MeshData loadOBJ(const std::string& path) {
                     if (slashes == 0) {
                         // v
                         if (std::sscanf(token.c_str(), "%d", &vals[0]) == 1) {
-                            fv.pos = vals[0] - 1;
+                            fv.pos = toZeroBased(vals[0]);
                         }
                     } else if (slashes == 1) {
                         // v/vt
                         if (std::sscanf(token.c_str(), "%d/%d", &vals[0], &vals[1]) == 2) {
-                            fv.pos = vals[0] - 1;
-                            fv.uv = vals[1] - 1;
+                            fv.pos = toZeroBased(vals[0]);
+                            fv.uv = toZeroBased(vals[1]);
                         }
                     } else {
                         // v/vt/vn
                         if (std::sscanf(token.c_str(), "%d/%d/%d", &vals[0], &vals[1], &vals[2]) == 3) {
-                            fv.pos = vals[0] - 1;
-                            fv.uv = vals[1] - 1;
-                            fv.norm = vals[2] - 1;
+                            fv.pos = toZeroBased(vals[0]);
+                            fv.uv = toZeroBased(vals[1]);
+                            fv.norm = toZeroBased(vals[2]);
                         }
                     }
                 }
@@ -206,9 +210,13 @@ bool saveOBJ(const MeshData& mesh, const std::string& path) {
     // Write faces (1-based indices)
     size_t tc = mesh.triangleCount();
     for (size_t i = 0; i < tc; ++i) {
-        uint32_t a = mesh.indices[i * 3 + 0] + 1;
-        uint32_t b = mesh.indices[i * 3 + 1] + 1;
-        uint32_t c = mesh.indices[i * 3 + 2] + 1;
+        uint32_t i0 = mesh.indices[i * 3 + 0];
+        uint32_t i1 = mesh.indices[i * 3 + 1];
+        uint32_t i2 = mesh.indices[i * 3 + 2];
+        if (i0 >= vc || i1 >= vc || i2 >= vc) continue;
+        uint32_t a = i0 + 1;
+        uint32_t b = i1 + 1;
+        uint32_t c = i2 + 1;
 
         if (hasN && hasUV) {
             std::fprintf(f, "f %u/%u/%u %u/%u/%u %u/%u/%u\n",

@@ -22,6 +22,8 @@ add_executable(bromesh_test
     test_rigging_multiped.cpp
     test_compute_weights_isosurface.cpp
     test_procedural.cpp
+    test_procedural_obstacles.cpp
+    test_hardening.cpp
     test_coverage.cpp
     test_coverage2.cpp
     test_leaf_scatter.cpp

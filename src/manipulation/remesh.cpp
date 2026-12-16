@@ -70,8 +70,10 @@ std::vector<int32_t> snapshotEdges(const PolyMesh& pm) {
 
 void splitLongEdges(PolyMesh& pm, float splitThreshold,
                     std::vector<uint8_t>& isBoundaryV) {
+    constexpr size_t kMaxRemeshFaces = 500000u;
     auto edges = snapshotEdges(pm);
     for (int32_t hi : edges) {
+        if (pm.faceCount() >= kMaxRemeshFaces) break;
         if (!pm.isLiveHalfEdge(hi)) continue;
         if (edgeLength(pm, hi) <= splitThreshold) continue;
         bool wasBoundary = (pm.halfEdges()[hi].twin == PolyMesh::NONE);
@@ -390,15 +392,17 @@ MeshData remeshIsotropic(const MeshData& mesh, float targetEdgeLength,
             totalLen += edgeLength(pm, (int32_t)i);
             ++edgeCount;
         }
-        if (edgeCount == 0) return welded;
+        if (edgeCount == 0 || totalLen <= 0.0) return welded;
         targetEdgeLength = static_cast<float>(totalLen / edgeCount);
     }
+    if (targetEdgeLength <= 0.0f) return welded;
     const float splitThreshold    = targetEdgeLength * (4.0f / 3.0f);
     const float collapseThreshold = targetEdgeLength * (4.0f / 5.0f);
 
     auto isBoundaryV = computeBoundary(pm);
+    const int cappedIterations = std::min(iterations, 32);
 
-    for (int it = 0; it < iterations; ++it) {
+    for (int it = 0; it < cappedIterations; ++it) {
         splitLongEdges(pm, splitThreshold, isBoundaryV);
         collapseShortEdges(pm, collapseThreshold, splitThreshold, isBoundaryV);
         pm.compact();

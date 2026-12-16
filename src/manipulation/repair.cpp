@@ -9,19 +9,33 @@
 
 namespace bromesh {
 
-// Hash a 3-float position quantized to a grid for fast lookup
-static uint64_t quantizePos(const float* p, float epsilon) {
-    auto q = [epsilon](float v) -> int32_t {
-        return static_cast<int32_t>(std::round(v / epsilon));
+struct QPos {
+    int64_t x, y, z;
+    bool operator==(const QPos& o) const { return x == o.x && y == o.y && z == o.z; }
+    bool operator<(const QPos& o) const {
+        if (x != o.x) return x < o.x;
+        if (y != o.y) return y < o.y;
+        return z < o.z;
+    }
+};
+
+static QPos quantizePos(const float* p, float epsilon) {
+    auto q = [epsilon](float v) -> int64_t {
+        if (!std::isfinite(v) || !std::isfinite(epsilon) || epsilon <= 0.0f) return 0;
+        const double scaled = std::round(static_cast<double>(v) / static_cast<double>(epsilon));
+        if (!std::isfinite(scaled)) return 0;
+        constexpr double kMaxCoord = 1e15;
+        if (scaled < -kMaxCoord) return -static_cast<int64_t>(kMaxCoord);
+        if (scaled > kMaxCoord) return static_cast<int64_t>(kMaxCoord);
+        return static_cast<int64_t>(scaled);
     };
-    uint64_t x = static_cast<uint32_t>(q(p[0]));
-    uint64_t y = static_cast<uint32_t>(q(p[1]));
-    uint64_t z = static_cast<uint32_t>(q(p[2]));
-    return (x * 73856093ULL) ^ (y * 19349663ULL) ^ (z * 83492791ULL);
+    return QPos{q(p[0]), q(p[1]), q(p[2])};
 }
 
 MeshData removeDegenerateTriangles(const MeshData& mesh, float areaEpsilon) {
     if (mesh.empty() || mesh.indices.empty()) return mesh;
+    const size_t vCount = mesh.vertexCount();
+    const float eps = (std::isfinite(areaEpsilon) && areaEpsilon >= 0.0f) ? areaEpsilon : 0.0f;
 
     // Identify non-degenerate triangles
     std::vector<bool> keep(mesh.triangleCount(), true);
@@ -30,8 +44,8 @@ MeshData removeDegenerateTriangles(const MeshData& mesh, float areaEpsilon) {
         uint32_t i1 = mesh.indices[t * 3 + 1];
         uint32_t i2 = mesh.indices[t * 3 + 2];
 
-        // Degenerate if any two indices are the same
-        if (i0 == i1 || i1 == i2 || i0 == i2) {
+        // Degenerate if out-of-bounds or any two indices are the same
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount || i0 == i1 || i1 == i2 || i0 == i2) {
             keep[t] = false;
             continue;
         }
@@ -49,7 +63,7 @@ MeshData removeDegenerateTriangles(const MeshData& mesh, float areaEpsilon) {
         float cz = e1x * e2y - e1y * e2x;
 
         float areaSq = cx * cx + cy * cy + cz * cz;
-        if (areaSq < areaEpsilon * areaEpsilon) {
+        if (!std::isfinite(areaSq) || areaSq < eps * eps) {
             keep[t] = false;
         }
     }
@@ -75,15 +89,26 @@ MeshData removeDuplicateTriangles(const MeshData& mesh) {
 
     // For each triangle, create a canonical key from sorted quantized vertex positions
     struct TriKey {
-        uint64_t h0, h1, h2;
-        bool operator==(const TriKey& o) const { return h0 == o.h0 && h1 == o.h1 && h2 == o.h2; }
+        QPos p0, p1, p2;
+        bool operator==(const TriKey& o) const { return p0 == o.p0 && p1 == o.p1 && p2 == o.p2; }
     };
 
     struct TriKeyHash {
+        static size_t mix(size_t h, int64_t v) {
+            uint64_t x = static_cast<uint64_t>(v) + 0x9e3779b97f4a7c15ULL;
+            x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+            x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+            x ^= (x >> 31);
+            return h ^ (static_cast<size_t>(x) + 0x9e3779b9 + (h << 6) + (h >> 2));
+        }
         size_t operator()(const TriKey& k) const {
-            return std::hash<uint64_t>()(k.h0) ^
-                   (std::hash<uint64_t>()(k.h1) * 2654435761ULL) ^
-                   (std::hash<uint64_t>()(k.h2) * 40343ULL);
+            size_t h = 0;
+            for (const QPos& q : {k.p0, k.p1, k.p2}) {
+                h = mix(h, q.x);
+                h = mix(h, q.y);
+                h = mix(h, q.z);
+            }
+            return h;
         }
     };
 
@@ -93,21 +118,23 @@ MeshData removeDuplicateTriangles(const MeshData& mesh) {
     result.indices.reserve(mesh.indices.size());
 
     float eps = 1e-6f;
+    const size_t vCount = mesh.vertexCount();
     for (size_t t = 0; t < mesh.triangleCount(); ++t) {
         uint32_t i0 = mesh.indices[t * 3 + 0];
         uint32_t i1 = mesh.indices[t * 3 + 1];
         uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
 
-        uint64_t h0 = quantizePos(&mesh.positions[i0 * 3], eps);
-        uint64_t h1 = quantizePos(&mesh.positions[i1 * 3], eps);
-        uint64_t h2 = quantizePos(&mesh.positions[i2 * 3], eps);
+        QPos p0 = quantizePos(&mesh.positions[i0 * 3], eps);
+        QPos p1 = quantizePos(&mesh.positions[i1 * 3], eps);
+        QPos p2 = quantizePos(&mesh.positions[i2 * 3], eps);
 
-        // Sort hashes for canonical form
-        if (h0 > h1) std::swap(h0, h1);
-        if (h1 > h2) std::swap(h1, h2);
-        if (h0 > h1) std::swap(h0, h1);
+        // Sort quantized positions for canonical form
+        if (p1 < p0) std::swap(p0, p1);
+        if (p2 < p1) std::swap(p1, p2);
+        if (p1 < p0) std::swap(p0, p1);
 
-        TriKey key{h0, h1, h2};
+        TriKey key{p0, p1, p2};
         if (seen.insert(key).second) {
             result.indices.push_back(i0);
             result.indices.push_back(i1);
@@ -119,7 +146,8 @@ MeshData removeDuplicateTriangles(const MeshData& mesh) {
 }
 
 MeshData fillHoles(const MeshData& mesh, int maxEdges) {
-    if (mesh.empty() || mesh.indices.empty()) return mesh;
+    if (mesh.empty() || mesh.indices.empty() || maxEdges < 3) return mesh;
+    const size_t vCount = mesh.vertexCount();
 
     // Build half-edge structure: for each directed edge (a->b), record which triangle uses it
     // A boundary edge has only one triangle (no opposite half-edge).
@@ -138,6 +166,7 @@ MeshData fillHoles(const MeshData& mesh, int maxEdges) {
         uint32_t i0 = mesh.indices[t * 3 + 0];
         uint32_t i1 = mesh.indices[t * 3 + 1];
         uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
         halfEdges.insert({i0, i1});
         halfEdges.insert({i1, i2});
         halfEdges.insert({i2, i0});

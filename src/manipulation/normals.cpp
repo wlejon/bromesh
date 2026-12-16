@@ -18,6 +18,7 @@ void computeNormals(MeshData& mesh) {
         uint32_t i0 = mesh.indices[t * 3 + 0];
         uint32_t i1 = mesh.indices[t * 3 + 1];
         uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
 
         float ax = mesh.positions[i0 * 3 + 0];
         float ay = mesh.positions[i0 * 3 + 1];
@@ -73,6 +74,7 @@ MeshData computeCreaseNormals(const MeshData& mesh, float angleThresholdDeg) {
     std::vector<FN> fn(triCount);
     for (size_t t = 0; t < triCount; ++t) {
         uint32_t i0 = mesh.indices[t*3], i1 = mesh.indices[t*3+1], i2 = mesh.indices[t*3+2];
+        if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) { fn[t] = {0, 0, 0}; continue; }
         float e1x = mesh.positions[i1*3] - mesh.positions[i0*3];
         float e1y = mesh.positions[i1*3+1] - mesh.positions[i0*3+1];
         float e1z = mesh.positions[i1*3+2] - mesh.positions[i0*3+2];
@@ -87,9 +89,13 @@ MeshData computeCreaseNormals(const MeshData& mesh, float angleThresholdDeg) {
 
     // Step 2: per-vertex face adjacency
     std::vector<std::vector<uint32_t>> vf(vertCount);
-    for (size_t t = 0; t < triCount; ++t)
-        for (int k = 0; k < 3; ++k)
-            vf[mesh.indices[t*3+k]].push_back((uint32_t)t);
+    for (size_t t = 0; t < triCount; ++t) {
+        uint32_t i0 = mesh.indices[t*3], i1 = mesh.indices[t*3+1], i2 = mesh.indices[t*3+2];
+        if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
+        vf[i0].push_back((uint32_t)t);
+        vf[i1].push_back((uint32_t)t);
+        vf[i2].push_back((uint32_t)t);
+    }
 
     // Step 3: group adjacent faces per vertex by normal similarity, emit split vertices
     MeshData result;
@@ -130,18 +136,21 @@ MeshData computeCreaseNormals(const MeshData& mesh, float angleThresholdDeg) {
     }
 
     // Step 4: remap indices
-    result.indices.resize(triCount * 3);
+    result.indices.reserve(triCount * 3);
     for (size_t t = 0; t < triCount; ++t) {
-        for (int k = 0; k < 3; ++k) {
-            uint32_t ov = mesh.indices[t*3+k];
+        uint32_t o0 = mesh.indices[t*3], o1 = mesh.indices[t*3+1], o2 = mesh.indices[t*3+2];
+        if (o0 >= vertCount || o1 >= vertCount || o2 >= vertCount) continue;
+        for (uint32_t ov : {o0, o1, o2}) {
             auto& faces = vf[ov];
             auto& groups = vfGroup[ov];
+            uint32_t mapped = 0;
             for (size_t fi = 0; fi < faces.size(); ++fi) {
                 if (faces[fi] == (uint32_t)t) {
-                    result.indices[t*3+k] = (uint32_t)groups[fi];
+                    mapped = (uint32_t)groups[fi];
                     break;
                 }
             }
+            result.indices.push_back(mapped);
         }
     }
     return result;
@@ -164,10 +173,17 @@ MeshData computeFlatNormals(const MeshData& mesh) {
     bool hasColors = mesh.hasColors();
     if (hasColors) out.colors.resize(newVertCount * 4);
 
+    const size_t vertCount = mesh.vertexCount();
     for (size_t t = 0; t < triCount; ++t) {
         uint32_t i0 = mesh.indices[t * 3 + 0];
         uint32_t i1 = mesh.indices[t * 3 + 1];
         uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) {
+            out.indices[t * 3 + 0] = static_cast<uint32_t>(t * 3 + 0);
+            out.indices[t * 3 + 1] = static_cast<uint32_t>(t * 3 + 1);
+            out.indices[t * 3 + 2] = static_cast<uint32_t>(t * 3 + 2);
+            continue;
+        }
 
         // Copy positions
         for (int k = 0; k < 3; ++k) {
@@ -226,7 +242,7 @@ MeshData computeFlatNormals(const MeshData& mesh) {
 }
 
 std::vector<float> computeTangents(const MeshData& mesh) {
-    if (!mesh.hasUVs() || mesh.positions.empty() || mesh.indices.empty())
+    if (!mesh.hasUVs() || !mesh.hasNormals() || mesh.positions.empty() || mesh.indices.empty())
         return {};
 
     size_t vertCount = mesh.vertexCount();
@@ -238,6 +254,7 @@ std::vector<float> computeTangents(const MeshData& mesh) {
         uint32_t i0 = mesh.indices[t * 3 + 0];
         uint32_t i1 = mesh.indices[t * 3 + 1];
         uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
 
         float p0x = mesh.positions[i0 * 3], p0y = mesh.positions[i0 * 3 + 1], p0z = mesh.positions[i0 * 3 + 2];
         float p1x = mesh.positions[i1 * 3], p1y = mesh.positions[i1 * 3 + 1], p1z = mesh.positions[i1 * 3 + 2];

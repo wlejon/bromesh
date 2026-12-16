@@ -1,6 +1,7 @@
 #include "bromesh/io/ply.h"
 #include "ply_common.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -61,11 +62,15 @@ bool savePLY(const MeshData& mesh, const std::string& path) {
             std::fwrite(uv, sizeof(float), 2, f);
         }
         if (hasC) {
+            auto qCol = [](float v) -> uint8_t {
+                if (!std::isfinite(v)) return 0;
+                return static_cast<uint8_t>(std::clamp(v * 255.0f, 0.0f, 255.0f));
+            };
             uint8_t col[4] = {
-                static_cast<uint8_t>(std::min(255.0f, std::max(0.0f, mesh.colors[v * 4 + 0] * 255.0f))),
-                static_cast<uint8_t>(std::min(255.0f, std::max(0.0f, mesh.colors[v * 4 + 1] * 255.0f))),
-                static_cast<uint8_t>(std::min(255.0f, std::max(0.0f, mesh.colors[v * 4 + 2] * 255.0f))),
-                static_cast<uint8_t>(std::min(255.0f, std::max(0.0f, mesh.colors[v * 4 + 3] * 255.0f)))
+                qCol(mesh.colors[v * 4 + 0]),
+                qCol(mesh.colors[v * 4 + 1]),
+                qCol(mesh.colors[v * 4 + 2]),
+                qCol(mesh.colors[v * 4 + 3])
             };
             std::fwrite(col, 1, 4, f);
         }

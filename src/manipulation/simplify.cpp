@@ -3,6 +3,7 @@
 #ifdef BROMESH_HAS_MESHOPTIMIZER
 #include <meshoptimizer.h>
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <cstring>
 #endif
@@ -11,13 +12,31 @@ namespace bromesh {
 
 MeshData simplify(const MeshData& mesh, float targetRatio, float targetError, const uint8_t* lock) {
 #ifdef BROMESH_HAS_MESHOPTIMIZER
-    if (mesh.empty() || mesh.indices.empty()) return {};
+    if (mesh.empty() || mesh.indices.size() < 3) return {};
 
-    size_t indexCount = mesh.indices.size();
     size_t vertexCount = mesh.vertexCount();
+    // Filter out any triangles referencing out-of-bounds vertices or trailing partial indices.
+    std::vector<uint32_t> cleanIndices;
+    cleanIndices.reserve((mesh.indices.size() / 3) * 3);
+    for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+        uint32_t i0 = mesh.indices[t + 0];
+        uint32_t i1 = mesh.indices[t + 1];
+        uint32_t i2 = mesh.indices[t + 2];
+        if (i0 < vertexCount && i1 < vertexCount && i2 < vertexCount) {
+            cleanIndices.push_back(i0);
+            cleanIndices.push_back(i1);
+            cleanIndices.push_back(i2);
+        }
+    }
+    if (cleanIndices.empty()) return {};
+    size_t indexCount = cleanIndices.size();
+
+    if (!std::isfinite(targetRatio)) targetRatio = 1.0f;
+    targetRatio = std::clamp(targetRatio, 0.0f, 1.0f);
+    if (!std::isfinite(targetError) || targetError < 0.0f) targetError = 0.01f;
 
     // Compute target index count, rounded down to nearest multiple of 3
-    size_t targetIndexCount = static_cast<size_t>(indexCount * targetRatio);
+    size_t targetIndexCount = static_cast<size_t>(static_cast<double>(indexCount) * targetRatio);
     targetIndexCount = (targetIndexCount / 3) * 3;
     if (targetIndexCount < 3) targetIndexCount = 3;
 
@@ -29,13 +48,13 @@ MeshData simplify(const MeshData& mesh, float targetRatio, float targetError, co
         for (size_t v = 0; v < vertexCount; ++v)
             flags[v] = lock[v] ? meshopt_SimplifyVertex_Lock : 0;
         newIndexCount = meshopt_simplifyWithAttributes(
-            newIndices.data(), mesh.indices.data(), indexCount,
+            newIndices.data(), cleanIndices.data(), indexCount,
             mesh.positions.data(), vertexCount, sizeof(float) * 3,
             nullptr, 0, nullptr, 0, flags.data(),
             targetIndexCount, targetError, 0, nullptr);
     } else {
         newIndexCount = meshopt_simplify(
-            newIndices.data(), mesh.indices.data(), indexCount,
+            newIndices.data(), cleanIndices.data(), indexCount,
             mesh.positions.data(), vertexCount, sizeof(float) * 3,
             targetIndexCount, targetError, 0, nullptr);
     }
@@ -132,7 +151,8 @@ std::vector<MeshData> generateLODChain(const MeshData& mesh,
                                        const float* ratios, int count) {
 #ifdef BROMESH_HAS_MESHOPTIMIZER
     std::vector<MeshData> chain;
-    chain.reserve(count);
+    if (!ratios || count <= 0) return chain;
+    chain.reserve(static_cast<size_t>(count));
     for (int i = 0; i < count; ++i) {
         chain.push_back(simplify(mesh, ratios[i]));
     }

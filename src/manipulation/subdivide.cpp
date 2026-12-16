@@ -93,10 +93,12 @@ static MeshData subdivideMidpointOnce(const MeshData& mesh) {
     };
 
     // Split each triangle into 4
+    const size_t vertCount = mesh.vertexCount();
     for (size_t t = 0; t < triCount; ++t) {
         uint32_t v0 = mesh.indices[t * 3 + 0];
         uint32_t v1 = mesh.indices[t * 3 + 1];
         uint32_t v2 = mesh.indices[t * 3 + 2];
+        if (v0 >= vertCount || v1 >= vertCount || v2 >= vertCount) continue;
 
         uint32_t m01 = getOrCreateMid(v0, v1);
         uint32_t m12 = getOrCreateMid(v1, v2);
@@ -115,8 +117,12 @@ static MeshData subdivideMidpointOnce(const MeshData& mesh) {
 MeshData subdivideMidpoint(const MeshData& mesh, int iterations) {
     if (iterations <= 0) return mesh;
     MeshData result = weldVertices(mesh);
-    for (int i = 0; i < iterations; ++i)
+    constexpr size_t kMaxSubdivTris = 2u * 1024u * 1024u;
+    const int capped = std::min(iterations, 8);
+    for (int i = 0; i < capped; ++i) {
+        if (result.triangleCount() == 0 || result.triangleCount() > kMaxSubdivTris / 4) break;
         result = subdivideMidpointOnce(result);
+    }
     return result;
 }
 
@@ -149,6 +155,7 @@ static MeshData subdivideLoopOnce(const MeshData& mesh) {
             mesh.indices[t * 3 + 1],
             mesh.indices[t * 3 + 2]
         };
+        if (v[0] >= vertCount || v[1] >= vertCount || v[2] >= vertCount) continue;
         for (int e = 0; e < 3; ++e) {
             uint32_t a = v[e], b = v[(e + 1) % 3], c = v[(e + 2) % 3];
             EdgeKey key(a, b);
@@ -329,8 +336,12 @@ static MeshData subdivideLoopOnce(const MeshData& mesh) {
 MeshData subdivideLoop(const MeshData& mesh, int iterations) {
     if (iterations <= 0) return mesh;
     MeshData result = weldVertices(mesh);
-    for (int i = 0; i < iterations; ++i)
+    constexpr size_t kMaxSubdivTris = 2u * 1024u * 1024u;
+    const int capped = std::min(iterations, 8);
+    for (int i = 0; i < capped; ++i) {
+        if (result.triangleCount() == 0 || result.triangleCount() > kMaxSubdivTris / 4) break;
         result = subdivideLoopOnce(result);
+    }
     return result;
 }
 
@@ -364,6 +375,7 @@ static MeshData subdivideCCOnce(const MeshData& mesh) {
             mesh.indices[t * 3 + 1],
             mesh.indices[t * 3 + 2]
         };
+        if (v[0] >= vertCount || v[1] >= vertCount || v[2] >= vertCount) continue;
         for (int i = 0; i < 3; ++i) {
             vertFaces[v[i]].push_back(t);
             EdgeKey key(v[i], v[(i + 1) % 3]);
@@ -654,8 +666,12 @@ static MeshData subdivideCCOnce(const MeshData& mesh) {
 MeshData subdivideCatmullClark(const MeshData& mesh, int iterations) {
     if (iterations <= 0) return mesh;
     MeshData result = weldVertices(mesh);
-    for (int i = 0; i < iterations; ++i)
+    constexpr size_t kMaxSubdivTris = 2u * 1024u * 1024u;
+    const int capped = std::min(iterations, 8);
+    for (int i = 0; i < capped; ++i) {
+        if (result.triangleCount() == 0 || result.triangleCount() > kMaxSubdivTris / 6) break;
         result = subdivideCCOnce(result);
+    }
     return result;
 }
 
