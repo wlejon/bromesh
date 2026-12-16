@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -132,7 +133,7 @@ TEST(gltf_vrm_magic_and_sparse_morph_targets) {
     model.defaultScene = 0;
 
     // Write as binary GLB with a .vrm filename to exercise magic-byte detection.
-    std::string path = "/tmp/bromesh_vrm_morph_test.vrm";
+    std::string path = (std::filesystem::temp_directory_path() / "bromesh_vrm_morph_test.vrm").string();
     tinygltf::TinyGLTF writer;
     ASSERT(writer.WriteGltfSceneToFile(&model, path, true, true, false, true), "wrote .vrm glb");
 
@@ -144,6 +145,8 @@ TEST(gltf_vrm_magic_and_sparse_morph_targets) {
     ASSERT(loaded.meshGltfIndex.size() == 1 && loaded.meshGltfIndex[0] == 0, "meshGltfIndex preserved");
     ASSERT(loaded.meshNodeIndex.size() == 1 && loaded.meshNodeIndex[0] == 0, "meshNodeIndex preserved");
     ASSERT(loaded.nodes.size() == 1 && loaded.nodes[0].name == "HeadNode", "node preserved");
+    if (loaded.nodes.empty() || loaded.materials.empty() || loaded.meshMorphTargets.empty() ||
+        loaded.meshMorphTargets[0].size() < 2) return;  // the rest indexes these
     ASSERT(std::fabs(loaded.nodes[0].translation[1] - 1.5f) < 1e-5f, "node translation preserved");
     ASSERT(!loaded.rawJson.empty() && loaded.rawJson.find("VRMC_materials_mtoon") != std::string::npos,
            "rawJson carries VRM extensions");
