@@ -100,7 +100,7 @@ inline bool parseHeader(const std::vector<uint8_t>& fileData, PlyHeader& out) {
         if (std::memcmp(&fileData[i], "end_header", 10) == 0) {
             size_t j = i + 10;
             while (j < fileData.size() && fileData[j] != '\n') j++;
-            headerEnd = j + 1;
+            headerEnd = (j < fileData.size()) ? (j + 1) : j;
             headerStr.assign(reinterpret_cast<const char*>(fileData.data()), headerEnd);
             break;
         }
