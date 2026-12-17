@@ -4,6 +4,8 @@
 #include <string>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
+#include <vector>
 
 #if BROMESH_HAS_GLTF
 #include "tiny_gltf.h"
@@ -68,6 +70,50 @@ static void fillSphereField(float* field, int N, float radius) {
                 float dx = x - c, dy = y - c, dz = z - c;
                 field[z * N * N + y * N + x] = std::sqrt(dx*dx + dy*dy + dz*dz) - radius;
             }
+}
+
+// A .gltf beside its textures' folder names them `../buf.bin`. Without an
+// external-file policy only the file's own folder is read, so it loads
+// nothing; with one (a host's access gate) the policy decides, per file.
+TEST(gltf_external_uri_policy) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "bromesh_gltf_ext";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "model");
+    const float tri[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    {
+        FILE* f = std::fopen((root / "buf.bin").string().c_str(), "wb");
+        ASSERT(f != nullptr, "writes the buffer");
+        if (!f) return;
+        std::fwrite(tri, sizeof(tri), 1, f);
+        std::fclose(f);
+    }
+    const std::string json = R"({"asset":{"version":"2.0"},
+"buffers":[{"uri":"../buf.bin","byteLength":36}],
+"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
+    const fs::path gltf = root / "model" / "m.gltf";
+    {
+        FILE* f = std::fopen(gltf.string().c_str(), "wb");
+        ASSERT(f != nullptr, "writes the glTF");
+        if (!f) return;
+        std::fwrite(json.data(), 1, json.size(), f);
+        std::fclose(f);
+    }
+    ASSERT(bromesh::loadGLTF(gltf.string()).meshes.empty(), "no policy: ../buf.bin is outside the file's folder");
+    std::vector<std::string> asked;
+    bromesh::GltfLoadOptions allow;
+    allow.allowExternal = [&](const std::string& p) { asked.push_back(p); return true; };
+    const auto scene = bromesh::loadGLTF(gltf.string(), allow);
+    ASSERT(scene.meshes.size() == 1, "a policy that allows ../buf.bin loads the mesh");
+    ASSERT(!asked.empty() && asked.back().find("buf.bin") != std::string::npos, "the policy is asked about buf.bin");
+    bromesh::GltfLoadOptions deny;
+    deny.allowExternal = [](const std::string&) { return false; };
+    ASSERT(bromesh::loadGLTF(gltf.string(), deny).meshes.empty(), "a policy that refuses loads nothing");
+    fs::remove_all(root, ec);
 }
 
 TEST(gltf_animation_roundtrip_ground_truth) {

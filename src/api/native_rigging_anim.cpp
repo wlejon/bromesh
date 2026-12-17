@@ -1,4 +1,5 @@
 #include "host_mesh_internal.h"
+#include "embed/embed_access.h"
 
 namespace bromesh::api {
 
@@ -593,7 +594,14 @@ void initRiggingMesh(HostClass& meshCls) {
     meshCls.setStatic("loadGLTF", hostFunction([](Value, std::span<const Value> a) -> Value {
         if (a.empty()) return ev::throwTypeError("Mesh.loadGLTF: path required");
         std::string path = meshReadPath(ev::toUtf8(a[0]));
-        auto scene = bromesh::loadGLTF(path);
+        // Each buffer and image the file names is asked of the host's gate,
+        // as a read of its own: `../textures` loads where the program may
+        // read, and nothing loads from where it may not.
+        bromesh::GltfLoadOptions gltfOpts;
+        gltfOpts.allowExternal = [](const std::string& abs) {
+            return !ev::accessGateActive() || ev::checkPathAccess(ev::AccessKind::Read, abs).refusal.empty();
+        };
+        auto scene = bromesh::loadGLTF(path, gltfOpts);
         ObjectBuilder res;
         res.set("meshes", hostArrayOf(scene.meshes.size(), [&](size_t i) {
             return wrapMesh(std::move(scene.meshes[i]));

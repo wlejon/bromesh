@@ -98,6 +98,17 @@ struct GltfScene {
 /// SkinData and meshSkeleton[i] == -1.
 GltfScene loadGLTF(const std::string& path);
 
+struct GltfLoadOptions {
+    /// Asked about each external file a .gltf names (buffers, images), with
+    /// its absolute, link-resolved path: true to read it. Unset, only files
+    /// under the .gltf's own directory are read, so a file cannot reach
+    /// outside its folder (`../textures/a.png` included). A host with an
+    /// access policy passes it here instead, and then `../textures` is read
+    /// wherever the policy lets the program read.
+    std::function<bool(const std::string& absPath)> allowExternal;
+};
+GltfScene loadGLTF(const std::string& path, const GltfLoadOptions& options);
+
 /// Save a full glTF scene (meshes, skins, skeletons, animations, materials, images).
 bool saveGLTF(const GltfScene& scene, const std::string& path);
 

@@ -195,44 +195,10 @@ std::string gated(std::string resolved, ev::AccessKind kind) {
         ev::throwAccessError("path contains NUL byte", "EINVAL", resolved);
     }
     if (!ev::accessGateActive()) return resolved;
-    namespace fs = std::filesystem;
-    fs::path p(std::u8string(resolved.begin(), resolved.end()));
-    std::error_code ec;
-    fs::path cur = fs::absolute(p, ec);
-    if (ec) cur = p;
-    for (int hop = 0; hop < 40; ++hop) {
-        fs::path out;
-        bool restarted = false;
-        for (auto it = cur.begin(); it != cur.end(); ++it) {
-            const fs::path& comp = *it;
-            if (comp == "." || comp.empty()) continue;
-            if (comp == "..") {
-                if (out.has_relative_path()) out = out.parent_path();
-                continue;
-            }
-            out /= comp;
-            if (!out.has_relative_path()) continue;
-            ec.clear();
-            const fs::file_status st = fs::symlink_status(out, ec);
-            if (!ec && fs::is_symlink(st)) {
-                const fs::path target = fs::read_symlink(out, ec);
-                if (!ec) {
-                    fs::path next = target.is_absolute() ? target : (out.parent_path() / target);
-                    ++it;
-                    for (; it != cur.end(); ++it) next /= *it;
-                    cur = std::move(next);
-                    restarted = true;
-                    break;
-                }
-            }
-        }
-        if (!restarted) {
-            cur = out.empty() ? cur : std::move(out);
-            break;
-        }
-    }
-    const std::u8string u8 = cur.lexically_normal().u8string();
-    const std::string subject(u8.begin(), u8.end());
+    // The walk every library asks the gate with (bronze embed_access.h, "Paths").
+    ev::ResolvedAccessPath r = ev::resolveAccessPath(resolved);
+    const std::string subject = std::move(r.path);
+    if (r.loop) ev::throwAccessError("Too many levels of symbolic links", "ELOOP", subject);
     if (std::string refused = ev::checkAccess(kind, subject); !refused.empty()) {
         ev::throwAccessError(refused, "EACCES", subject);
     }

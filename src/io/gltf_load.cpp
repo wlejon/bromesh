@@ -119,6 +119,10 @@ static bool extractDracoUints(const DracoAttribute& attr, int targetComps, std::
 #endif
 
 GltfScene loadGLTF(const std::string& path) {
+    return loadGLTF(path, GltfLoadOptions{});
+}
+
+GltfScene loadGLTF(const std::string& path, const GltfLoadOptions& options) {
     tinygltf::Model model;
     tinygltf::TinyGLTF loader;
     std::string err, warn;
@@ -135,6 +139,7 @@ GltfScene loadGLTF(const std::string& path) {
         const fs::path reqCanon = fs::weakly_canonical(fs::path(reqPath), ec);
         if (ec) return false;
         if (!baseEc && reqCanon == topCanon) return true;
+        if (options.allowExternal) return options.allowExternal(reqCanon.generic_string());
         const std::string dirStr = baseDir.generic_string();
         const std::string reqStr = reqCanon.generic_string();
         if (dirStr.empty()) return false;
@@ -163,7 +168,14 @@ GltfScene loadGLTF(const std::string& path) {
         }
         return tinygltf::ReadWholeFile(out, e, filepath, nullptr);
     };
-    fsCb.WriteWholeFile = nullptr;
+    // Every callback must be set or tinygltf refuses the whole set and keeps
+    // reading through its own, unconfined (a null writer made SetFsCallbacks
+    // fail, unnoticed, so the confinement above never applied). Loading never
+    // writes; the writer refuses.
+    fsCb.WriteWholeFile = [](std::string* e, const std::string&, const std::vector<unsigned char>&, void*) -> bool {
+        if (e) *e = "loadGLTF does not write files";
+        return false;
+    };
     fsCb.GetFileSizeInBytes = [](size_t* filesizeOut, std::string* e,
                                  const std::string& filepath, void* ud) -> bool {
         auto* ctx = static_cast<GltfFsCtx*>(ud);
@@ -174,7 +186,7 @@ GltfScene loadGLTF(const std::string& path) {
         return tinygltf::GetFileSizeInBytes(filesizeOut, e, filepath, nullptr);
     };
     fsCb.user_data = &fsCtx;
-    loader.SetFsCallbacks(fsCb);
+    if (!loader.SetFsCallbacks(fsCb, &err)) return {};
 
     bool isBinary = false;
     std::string rawJson;
