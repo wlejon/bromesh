@@ -107,7 +107,10 @@ MeshData loadPLY(const std::string& path) {
     // Read entire file
     if (std::fseek(f, 0, SEEK_END) != 0) { std::fclose(f); return {}; }
     long fileSize = std::ftell(f);
-    if (fileSize <= 0 || fileSize > 512L * 1024 * 1024) { std::fclose(f); return {}; }
+    // No fixed size cap: a LiDAR or photogrammetry scan is gigabytes of real
+    // points. The counts below are held to what the file's bytes can hold,
+    // which bounds every allocation by the file it was read from.
+    if (fileSize <= 0) { std::fclose(f); return {}; }
     if (std::fseek(f, 0, SEEK_SET) != 0) { std::fclose(f); return {}; }
     std::vector<uint8_t> fileData(static_cast<size_t>(fileSize));
     if (static_cast<long>(std::fread(fileData.data(), 1, static_cast<size_t>(fileSize), f)) != fileSize) {
@@ -127,9 +130,11 @@ MeshData loadPLY(const std::string& path) {
     const std::vector<PlyProp>& faceProps = header.faceProps;
     const size_t headerEnd = header.dataOffset;
 
-    constexpr size_t kMaxVertices = 32u * 1024u * 1024u;
-    constexpr size_t kMaxFaces = 64u * 1024u * 1024u;
-    if (vertexCount == 0 || vertexCount > kMaxVertices || faceCount > kMaxFaces) return {};
+    // The counts are checked against the bytes that follow the header (binary:
+    // count * stride; ASCII: at least a character per property) before
+    // anything is allocated, and faces are read as the data has them; a fixed
+    // 32M-vertex cap only refused valid scans.
+    if (vertexCount == 0) return {};
     if (headerEnd > fileData.size()) return {};
 
     // Find property indices

@@ -243,6 +243,20 @@ TEST(hardening_malformed_loaders) {
     ASSERT(ply.indices.empty(), "PLY drops OOB face");
     std::filesystem::remove(plyPath);
 
+    // No fixed vertex cap: a header claiming far more vertices than its bytes
+    // can hold is refused by the bytes, before anything is allocated.
+    std::string hugePath = writeTempFile("huge_count.ply",
+        "ply\nformat binary_little_endian 1.0\nelement vertex 1000000000\n"
+        "property float x\nproperty float y\nproperty float z\nend_header\n"
+        "twelve bytes");  // one vertex's worth
+    ASSERT(loadPLY(hugePath).positions.empty(), "PLY refuses a vertex count its bytes cannot hold");
+    std::filesystem::remove(hugePath);
+    std::string asciiHugePath = writeTempFile("huge_ascii.ply",
+        "ply\nformat ascii 1.0\nelement vertex 1000000000\nproperty float x\nproperty float y\n"
+        "property float z\nend_header\n0 0 0\n");
+    ASSERT(loadPLY(asciiHugePath).positions.empty(), "ASCII PLY refuses a vertex count its bytes cannot hold");
+    std::filesystem::remove(asciiHugePath);
+
     // Malformed binary STL (bogus huge triCount)
     std::string stlBytes(84, '\0');
     uint32_t hugeTris = 0xFFFFFFFFu;
