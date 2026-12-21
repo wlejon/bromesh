@@ -4,7 +4,7 @@
 [![CodeQL](https://github.com/wlejon/bromesh/actions/workflows/codeql.yml/badge.svg)](https://github.com/wlejon/bromesh/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A C++20 static library for CPU mesh generation, editing, rigging, animation, baking, Gaussian splats, and 3D I/O — built for game engines, tools, and procedural pipelines.
+A C++20 static library for CPU mesh generation, editing, rigging, animation, baking, Gaussian splats, and 3D I/O, built for game engines, tools, and procedural pipelines.
 
 `bromesh` is part of the [bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md): [bro](https://github.com/wlejon/bro) exposes it as `bro.mesh` and `bro.rigging` via `src/api/` (`bromesh_api`), and [broflora](https://github.com/wlejon/broflora) builds plant geometry on top of it.
 
@@ -43,7 +43,7 @@ All mesh algorithms operate on `bromesh::MeshData` (flat position, normal, UV, c
 
 ## Building & Integration
 
-Requires CMake 3.24+ and a C++20 compiler (MSVC 2022, GCC 12+, Clang 15+). A plain clone works out of the box: dependencies resolve from existing targets, sibling checkouts (`../bromath`, `../bronze`, …), or are fetched at configure time (`-DBROMESH_ENABLE_API=OFF` skips the JS binding).
+Requires CMake 3.24+ and a C++20 compiler (MSVC 2022, GCC 12+, Clang 15+). A plain clone builds directly: dependencies resolve from existing targets, sibling checkouts (`../bromath`, `../bronze`, ...), or are fetched at configure time (`-DBROMESH_ENABLE_API=OFF` skips the JS binding).
 
 ```bash
 git clone https://github.com/wlejon/bromesh.git

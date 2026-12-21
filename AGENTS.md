@@ -17,7 +17,7 @@ cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
-Windows (MSVC — **use Release**; Debug builds trigger modal `meshoptimizer` asserts):
+Windows (MSVC; **use Release**, as Debug builds trigger modal `meshoptimizer` asserts):
 ```powershell
 cmake -B build
 cmake --build build --config Release --parallel 4
@@ -61,5 +61,5 @@ ctest --test-dir build -C Release --output-on-failure
 - **SoA `MeshData` & render-ready `GaussianSplatCloud`:** Keep all vertex/splat streams as flat parallel `std::vector<float>` arrays for zero-copy GPU upload and JS TypedArray transfer; never introduce AoS vertex structs. `GaussianSplatCloud` is always render-ready in memory (linear scales, `[0,1]` opacity, normalized `xyzw` quaternions, coefficient-interleaved SH); keep log/logit encoding confined to `io/splat_ply`.
 - **Math & skeleton layout:** Column-major 4x4 matrices (`float[16]`), `xyzw` quaternions, 10-float-per-bone pose stride (`T3 + R4 + S3`). Keep `Skeleton` bones topologically ordered (parents before children) and preserve `rootTransform` handling.
 - **Graceful `BROMESH_HAS_*` no-ops:** Every optional third-party dependency must compile to a working no-op (returning empty `MeshData` or `false`) when its `BROMESH_HAS_*` macro is undefined. Never add a hard third-party dependency.
-- **glTF sandbox:** Keep `TINYGLTF_NO_EXTERNAL_IMAGE` enabled — decode embedded images into `GltfScene::images` only, never read external image files from disk.
+- **glTF sandbox:** Keep `TINYGLTF_NO_EXTERNAL_IMAGE` enabled: decode embedded images into `GltfScene::images` only, never read external image files from disk.
 - **Ecosystem rules:** Keep every source file strictly `< 1,000` lines. Edit sibling repos in `../<name>`, never under `build/_deps/`. Dependencies resolve via `cmake/bro_deps.cmake` (siblings track `main`; third-party deps stay pinned to exact commits).

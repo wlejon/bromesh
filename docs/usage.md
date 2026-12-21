@@ -1,8 +1,8 @@
 # Usage cookbook
 
 Worked examples for each bromesh subsystem. Every algorithm produces or
-consumes `bromesh::MeshData` (`include/bromesh/mesh_data.h`) — flat position /
-normal / UV / color / tangent / index arrays ready for GPU upload or
+consumes `bromesh::MeshData` (`include/bromesh/mesh_data.h`): flat position,
+normal, UV, color, tangent, and index arrays ready for GPU upload or
 TypedArray transfer.
 
 - [Basics](#basics)
@@ -72,7 +72,7 @@ auto mesh = bromesh::marchingCubes(field.data(), N, N, N, 0.0f, 1.0f);
 
 `surfaceNets` and `dualContour` share this signature. `transvoxel` differs:
 it takes a single cubic `gridSize` plus an LOD level and a six-entry neighbor
-LOD array (before the iso level) for seamless chunk boundaries:
+LOD array (before the iso level) to snap coarse/fine chunk boundaries:
 
 ```cpp
 #include "bromesh/isosurface/transvoxel.h"
@@ -483,7 +483,7 @@ auto splatCloud = bromesh::meshToSplats(mesh, splatOpts);
 
 ## Draco mesh compression
 
-Draco compression dramatically reduces mesh storage and transmission size via lossy attribute quantization and edgebreaker connectivity compression. Use `encodeDraco` to compress a `MeshData` to memory (.drc bytes) and `decodeDraco` to decompress.
+Encode `MeshData` to Draco (`.drc`) bytes with lossy attribute quantization and edgebreaker connectivity compression via `encodeDraco`, and decompress back with `decodeDraco`.
 
 ```cpp
 #include "bromesh/io/draco.h"
