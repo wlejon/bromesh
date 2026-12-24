@@ -3,6 +3,7 @@
 
 #include <bromath/bromath.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -110,19 +111,18 @@ MeshData sweep(const std::vector<Vec2>& profile,
         frames[i] = {tFrame, n, b};
     }
 
-    // Miter scale compensation: at interior vertex with bisector, scale
-    // perpendicular dimensions by 1/cos(theta/2) where theta is the angle
-    // between adjacent tangents, so that contiguous segments meet without
-    // gaps when the profile is extruded along the bisector plane.
-    std::vector<float> miterScale(N, 1.0f);
+    // Mitre: where the path turns by theta, the ring lies in the plane between the two segments,
+    // which cuts either of them 1/cos(theta/2) longer across the bend and no wider along its axis.
+    // Past a turn of 120 degrees it grows no further, or a path that folds back would throw it far out.
+    constexpr float kMostMitre = 2.0f;
+    std::vector<Vec3> miterAcross(N, Vec3{0, 0, 0});  // which way across the bend, by how much more
     if (opts.miterJoints) {
         for (size_t i = 1; i + 1 < N; ++i) {
-            float c = vdot(segDir[i - 1], segDir[i]);
-            if (c < -0.9999f) c = -0.9999f;
-            if (c > 0.9999f) c = 0.9999f;
-            // cos(theta/2) = sqrt((1 + cos(theta))/2)
-            float h = std::sqrt(0.5f * (1.0f + c));
-            if (h > 1e-4f) miterScale[i] = 1.0f / h;
+            const Vec3 across = segDir[i - 1] - segDir[i];
+            const float turn = std::sqrt(vdot(across, across));  // 2 sin(theta/2)
+            if (turn < 1e-4f) continue;
+            const float h = std::sqrt(std::max(0.0f, 1.0f - 0.25f * turn * turn));
+            miterAcross[i] = across * (std::sqrt(std::min(kMostMitre, 1.0f / std::max(h, 1e-4f)) - 1.0f) / turn);
         }
     }
 
@@ -134,7 +134,6 @@ MeshData sweep(const std::vector<Vec2>& profile,
     for (size_t i = 0; i < N; ++i) {
         const Frame& f = frames[i];
         float s = scaleAt(opts.profileScale, i, N);
-        float ms = miterScale[i];
         float tw = twistAt(opts.twist, i);
         float ct = std::cos(tw);
         float st = std::sin(tw);
@@ -142,9 +141,11 @@ MeshData sweep(const std::vector<Vec2>& profile,
             // Twist in profile XY.
             float px = profile[p].x * ct - profile[p].y * st;
             float py = profile[p].x * st + profile[p].y * ct;
-            px *= s * ms;
-            py *= s * ms;
-            Vec3 pos = path[i] + f.n * px + f.b * py;
+            px *= s;
+            py *= s;
+            Vec3 off = f.n * px + f.b * py;
+            off = off + miterAcross[i] * vdot(off, miterAcross[i]);
+            Vec3 pos = path[i] + off;
             out.positions.push_back(pos.x);
             out.positions.push_back(pos.y);
             out.positions.push_back(pos.z);

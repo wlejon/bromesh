@@ -996,4 +996,24 @@ TEST(sweep_concave_profile_caps) {
 #endif
 }
 
-
+TEST(tube_mitre_keeps_its_width_and_stays_near) {
+    using bromath::Vec3;
+    // A corner: every vertex as far from the lines of the two segments as the tube is thick.
+    const std::vector<Vec3> corner = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}};
+    bromesh::TubeOptions opts;
+    opts.sides = 16;
+    opts.capStart = opts.capEnd = false;
+    const auto bent = bromesh::tube(corner, {0.1f}, opts);
+    for (size_t i = 16; i < 32; ++i) {
+        const float x = bent.positions[3 * i] - 1, y = bent.positions[3 * i + 1], z = bent.positions[3 * i + 2];
+        ASSERT(std::fabs(std::sqrt(y * y + z * z) - 0.1f) < 1e-4f, "at the corner it is as wide as the first segment");
+        ASSERT(std::fabs(std::sqrt(x * x + z * z) - 0.1f) < 1e-4f, "and as the second");
+    }
+    // A path that folds back on itself: nothing is thrown out.
+    const std::vector<Vec3> fold = {{0, 0, 0}, {1, 0, 0}, {0, 0.001f, 0}, {0, 0.001f, 1}};
+    const auto folded = bromesh::tube(fold, {0.1f}, opts);
+    for (size_t i = 0; i < folded.positions.size(); i += 3) {
+        const float x = folded.positions[i], y = folded.positions[i + 1], z = folded.positions[i + 2];
+        ASSERT(x > -0.21f && x < 1.21f && std::fabs(y) < 0.21f && z > -0.21f && z < 1.01f, "a fold stays within two radii");
+    }
+}

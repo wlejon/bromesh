@@ -18,8 +18,9 @@ struct SweepOptions {
     /// Per-path-point twist angle in radians. Size 0 = no twist.
     std::vector<float> twist;
     /// If true, interior path vertices place the ring on the bisector plane
-    /// of incoming/outgoing tangents and scale to compensate (no gaps). If
-    /// false, the ring sits perpendicular to the average tangent.
+    /// of incoming/outgoing tangents, longer across the bend so that the
+    /// segments keep their width: up to twice, which is a turn of 120
+    /// degrees, and past that a sharper one narrows them. If false, the ring sits perpendicular to the average tangent.
     bool miterJoints = true;
 };
 
