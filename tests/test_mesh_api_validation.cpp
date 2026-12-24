@@ -40,6 +40,13 @@ void bromeshTestValidation() {
         expectThrow("TypeError", "sphere segments '8'", () => Mesh.sphere(1, "8"));
         expectThrow("RangeError", "torus tubeSegments -3", () => Mesh.torus(1, 0.25, 16, -3));
         expectThrow("RangeError", "geodesicSphere subdivisions 40", () => Mesh.geodesicSphere(1, 40));
+        // ── measures: what is no number made a mesh of nought ───────────────
+        for (const make of ["box", "sphere", "cylinder", "capsule", "cone", "plane", "torus", "icosahedron", "disc"]) {
+            expectThrow("TypeError", make + "({...})", () => Mesh[make]({ radius: 1 }));
+            expectThrow("RangeError", make + "(NaN)", () => Mesh[make](NaN));
+            if (Mesh[make]().triangleCount === 0) throw new Error(make + "() is empty");
+        }
+        expectThrow("TypeError", "box halfH '2'", () => Mesh.box(1, "2"));
         if (Mesh.sphere(1, 8, 6).triangleCount === 0) throw new Error("a valid sphere is empty");
 
         // ── ops: iteration counts, 0 is a no-op ─────────────────────────────

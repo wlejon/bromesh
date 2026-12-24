@@ -139,6 +139,23 @@ inline bool countArg(std::span<const Value> args, size_t i, std::string_view wha
     return true;
 }
 
+// An optional positional measure (a radius, a half width): absent or undefined leaves `out` (the
+// default) alone; an options object, a string or a NaN raises, where it used to make a mesh of nought.
+inline bool measureArg(std::span<const Value> args, size_t i, std::string_view what, float& out) {
+    if (i >= args.size() || ev::isUndefined(args[i])) return true;
+    if (!ev::isNumber(args[i])) {
+        ev::throwTypeError(std::string(what) + " must be a number");
+        return false;
+    }
+    const double d = ev::toDouble(args[i]);
+    if (!std::isfinite(d)) {
+        ev::throwRangeError(std::string(what) + " must be finite, got " + numberText(d));
+        return false;
+    }
+    out = static_cast<float>(d);
+    return true;
+}
+
 // A count read from an option object: an undefined (or non-object
 // receiver) leaves `out` alone.
 template <typename T>

@@ -338,16 +338,16 @@ void initMeshCore(ObjectBuilder& proto, HostClass& cls) {
     };
 
     bindStatic("box", 3, [](Value, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float w = static_cast<float>(r.getDouble(0, 0.5));
-        float h = static_cast<float>(r.has(1) ? r.getDouble(1, w) : w);
-        float d = static_cast<float>(r.has(2) ? r.getDouble(2, w) : w);
+        float w = 0.5f;
+        if (!measureArg(a, 0, "Mesh.box: halfW", w)) return ev::undefined();
+        float h = w, d = w;
+        if (!measureArg(a, 1, "Mesh.box: halfH", h) || !measureArg(a, 2, "Mesh.box: halfD", d)) return ev::undefined();
         return wrapMesh(bromesh::box(w, h, d));
     });
 
     bindStatic("sphere", 3, [](Value, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float radius = static_cast<float>(r.getDouble(0, 1.0));
+        float radius = 1.0f;
+        if (!measureArg(a, 0, "Mesh.sphere: radius", radius)) return ev::undefined();
         int segs = 16, rings = 12;
         if (!countArg(a, 1, "Mesh.sphere: segments", 3, kMaxAxis, segs) ||
             !countArg(a, 2, "Mesh.sphere: rings", 2, kMaxAxis, rings)) {
@@ -357,18 +357,20 @@ void initMeshCore(ObjectBuilder& proto, HostClass& cls) {
     });
 
     bindStatic("cylinder", 3, [](Value, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float radius = static_cast<float>(r.getDouble(0, 0.5));
-        float halfH = static_cast<float>(r.getDouble(1, 1.0));
+        float radius = 0.5f;
+        if (!measureArg(a, 0, "Mesh.cylinder: radius", radius)) return ev::undefined();
+        float halfH = 1.0f;
+        if (!measureArg(a, 1, "Mesh.cylinder: halfHeight", halfH)) return ev::undefined();
         int segs = 16;
         if (!countArg(a, 2, "Mesh.cylinder: segments", 3, kMaxAxis, segs)) return ev::undefined();
         return wrapMesh(bromesh::cylinder(radius, halfH, segs));
     });
 
     bindStatic("capsule", 4, [](Value, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float radius = static_cast<float>(r.getDouble(0, 0.5));
-        float halfH = static_cast<float>(r.getDouble(1, 1.0));
+        float radius = 0.5f;
+        if (!measureArg(a, 0, "Mesh.capsule: radius", radius)) return ev::undefined();
+        float halfH = 1.0f;
+        if (!measureArg(a, 1, "Mesh.capsule: halfHeight", halfH)) return ev::undefined();
         int segs = 16, rings = 8;
         if (!countArg(a, 2, "Mesh.capsule: segments", 3, kMaxAxis, segs) ||
             !countArg(a, 3, "Mesh.capsule: rings", 1, kMaxAxis, rings)) {
@@ -379,8 +381,10 @@ void initMeshCore(ObjectBuilder& proto, HostClass& cls) {
 
     bindStatic("cone", 5, [](Value, std::span<const Value> a) -> Value {
         ArgReader r(a);
-        float radius = static_cast<float>(r.getDouble(0, 0.5));
-        float height = static_cast<float>(r.getDouble(1, 1.0));
+        float radius = 0.5f;
+        if (!measureArg(a, 0, "Mesh.cone: radius", radius)) return ev::undefined();
+        float height = 1.0f;
+        if (!measureArg(a, 1, "Mesh.cone: height", height)) return ev::undefined();
         int segs = 16, stacks = 4;
         if (!countArg(a, 2, "Mesh.cone: segments", 3, kMaxAxis, segs) ||
             !countArg(a, 3, "Mesh.cone: stacks", 1, kMaxAxis, stacks)) {
@@ -391,9 +395,10 @@ void initMeshCore(ObjectBuilder& proto, HostClass& cls) {
     });
 
     bindStatic("plane", 4, [](Value, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float w = static_cast<float>(r.getDouble(0, 1.0));
-        float h = static_cast<float>(r.has(1) ? r.getDouble(1, w) : w);
+        float w = 1.0f;
+        if (!measureArg(a, 0, "Mesh.plane: halfW", w)) return ev::undefined();
+        float h = w;
+        if (!measureArg(a, 1, "Mesh.plane: halfD", h)) return ev::undefined();
         int segW = 1, segH = 1;
         if (!countArg(a, 2, "Mesh.plane: segmentsW", 1, kMaxAxis, segW) ||
             !countArg(a, 3, "Mesh.plane: segmentsH", 1, kMaxAxis, segH)) {
@@ -403,9 +408,10 @@ void initMeshCore(ObjectBuilder& proto, HostClass& cls) {
     });
 
     bindStatic("torus", 4, [](Value, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float radius = static_cast<float>(r.getDouble(0, 1.0));
-        float tubeRadius = static_cast<float>(r.getDouble(1, 0.3));
+        float radius = 1.0f;
+        if (!measureArg(a, 0, "Mesh.torus: radius", radius)) return ev::undefined();
+        float tubeRadius = 0.3f;
+        if (!measureArg(a, 1, "Mesh.torus: tubeRadius", tubeRadius)) return ev::undefined();
         int segs = 24, tubeSegs = 12;
         if (!countArg(a, 2, "Mesh.torus: segments", 3, kMaxAxis, segs) ||
             !countArg(a, 3, "Mesh.torus: tubeSegments", 3, kMaxAxis, tubeSegs)) {
@@ -415,36 +421,40 @@ void initMeshCore(ObjectBuilder& proto, HostClass& cls) {
     });
 
     bindStatic("icosahedron", 1, [](Value, std::span<const Value> a) -> Value {
-        float r = static_cast<float>(numAt(a, 0));
+        float r = 1.0f;
+        if (!measureArg(a, 0, "Mesh.icosahedron: radius", r)) return ev::undefined();
         bromesh::MeshData m = bromesh::icosahedron();
         if (r > 0.0f && r != 1.0f) bromesh::scaleMesh(m, r);
         return wrapMesh(std::move(m));
     });
 
     bindStatic("dodecahedron", 1, [](Value, std::span<const Value> a) -> Value {
-        float r = static_cast<float>(numAt(a, 0));
+        float r = 1.0f;
+        if (!measureArg(a, 0, "Mesh.dodecahedron: radius", r)) return ev::undefined();
         bromesh::MeshData m = bromesh::dodecahedron();
         if (r > 0.0f && r != 1.0f) bromesh::scaleMesh(m, r);
         return wrapMesh(std::move(m));
     });
 
     bindStatic("octahedron", 1, [](Value, std::span<const Value> a) -> Value {
-        float r = static_cast<float>(numAt(a, 0));
+        float r = 1.0f;
+        if (!measureArg(a, 0, "Mesh.octahedron: radius", r)) return ev::undefined();
         bromesh::MeshData m = bromesh::octahedron();
         if (r > 0.0f && r != 1.0f) bromesh::scaleMesh(m, r);
         return wrapMesh(std::move(m));
     });
 
     bindStatic("tetrahedron", 1, [](Value, std::span<const Value> a) -> Value {
-        float r = static_cast<float>(numAt(a, 0));
+        float r = 1.0f;
+        if (!measureArg(a, 0, "Mesh.tetrahedron: radius", r)) return ev::undefined();
         bromesh::MeshData m = bromesh::tetrahedron();
         if (r > 0.0f && r != 1.0f) bromesh::scaleMesh(m, r);
         return wrapMesh(std::move(m));
     });
 
     auto disc = [](std::string_view fn, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float radius = static_cast<float>(r.getDouble(0, 1.0));
+        float radius = 1.0f;
+        if (!measureArg(a, 0, std::string(fn) + ": radius", radius)) return ev::undefined();
         int segs = 16;
         if (!countArg(a, 1, std::string(fn) + ": segments", 3, kMaxAxis, segs)) return ev::undefined();
         return wrapMesh(bromesh::disc(radius > 0.0f ? radius : 1.0f, segs));
@@ -454,16 +464,16 @@ void initMeshCore(ObjectBuilder& proto, HostClass& cls) {
 
 #if BROMESH_HAS_PAR_SHAPES
     bindStatic("geodesicSphere", 2, [](Value, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float radius = static_cast<float>(r.getDouble(0, 1.0));
+        float radius = 1.0f;
+        if (!measureArg(a, 0, "Mesh.geodesicSphere: radius", radius)) return ev::undefined();
         int subdiv = 2;  // 20 * 4^subdivisions faces
         if (!countArg(a, 1, "Mesh.geodesicSphere: subdivisions", 0, kMaxSubdivisions, subdiv)) return ev::undefined();
         return wrapMesh(bromesh::geodesicSphere(radius > 0.0f ? radius : 1.0f, subdiv));
     });
 
     bindStatic("rock", 3, [](Value, std::span<const Value> a) -> Value {
-        ArgReader r(a);
-        float radius = static_cast<float>(r.getDouble(0, 1.0));
+        float radius = 1.0f;
+        if (!measureArg(a, 0, "Mesh.rock: radius", radius)) return ev::undefined();
         int seed = 1;
         if (!seedArg(a, 1, "Mesh.rock: seed", kMaxInt32, seed)) return ev::undefined();
         int subdiv = 2;
