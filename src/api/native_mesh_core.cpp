@@ -519,6 +519,7 @@ void ensureMeshClassesInstalled() {
         initMeshPlants(g_meshClass);
         initMeshIo(proto, g_meshClass);
         initMeshSdf(proto, g_meshClass);
+        initMeshTetrahedra(proto, g_meshClass);
     });
     initRiggingMesh(g_meshClass);
 

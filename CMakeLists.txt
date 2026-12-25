@@ -220,6 +220,12 @@ add_library(bromesh STATIC
     src/voxel/voxel_dag_ops.cpp
     src/voxel/voxel_dag_voxelize.cpp
 
+    # Tetrahedra
+    src/volume/surface_tree.cpp
+    src/volume/tet_input.cpp
+    src/volume/improve.cpp
+    src/volume/tetrahedra.cpp
+
     # Primitives
     src/primitives/primitives.cpp
 

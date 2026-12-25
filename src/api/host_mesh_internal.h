@@ -486,6 +486,7 @@ void initCapsuleField(HostClass& cls);
 void initLSystem(HostClass& cls);
 void initPolyMesh(HostClass& cls);
 void initMeshSdf(ObjectBuilder& proto, HostClass& cls);
+void initMeshTetrahedra(ObjectBuilder& proto, HostClass& cls);
 void initSdfGraph(HostClass& cls);
 
 // A path the app handed a loader, as the host's resolver sees it (api.h
