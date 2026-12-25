@@ -17,7 +17,7 @@ size_t u(int i) { return static_cast<size_t>(i); }
 
 class Improver {
 public:
-    Improver(Body& b, double flat) : B(b), flat_(flat) {}
+    Improver(Body& b, const SurfaceTree& given, double error) : B(b), given_(given), error_(error) {}
 
     void run() {
         for (int round = 0; round < 8; ++round) {
@@ -154,7 +154,7 @@ private:
         return true;
     }
 
-    /// One with two faces on the surface that are as good as in one plane.
+    /// One with two faces on the surface that bend little, whose other two do as well for it.
     bool dropFlat(int c) {
         const Cell t = B.cells[u(c)];
         if (worth(c) > 0.1) return false;
@@ -171,9 +171,11 @@ private:
             if (i != out[0] && i != out[1]) rest[k++] = t.v[u(i)];
         const V3 r = at(rest[0]), s = at(rest[1]);
         const V3 n1 = unit(cross(s - r, p - r)), n2 = unit(cross(q - r, s - r));
-        if (dot(n1, n2) < 0.98) return false;  // a ridge runs between them
-        const double area = std::max(length(cross(s - r, p - r)), length(cross(s - r, q - r)));
-        if (orient(r, s, p, q) != 0 && std::fabs(dot(cross(s - r, p - r), q - r)) > flat_ * area) return false;
+        const auto onRidge = [&](int v) { return B.kind[u(v)] == Kind::Ridge || B.kind[u(v)] == Kind::Corner; };
+        if (dot(n1, n2) < (onRidge(rest[0]) && onRidge(rest[1]) ? 0.98 : 0.85)) return false;  // a ridge may run between them
+        if (orient(r, s, p, q) != 0)
+            for (const V3 m : {(p + q) * 0.5, (p + q + r) * (1.0 / 3), (p + q + s) * (1.0 / 3)})
+                if (std::fabs(given_.nearest(m).d) > error_) return false;
         std::vector<int> ring;
         if (!about(c, t.v[u(out[0])], t.v[u(out[1])], ring)) return false;  // that edge is on the surface already
         for (const int i : {0, 1, 2, 3})
@@ -229,11 +231,12 @@ private:
     }
 
     Body& B;
-    double flat_;
+    const SurfaceTree& given_;
+    double error_;
 };
 
 }  // namespace
 
-void improve(Body& body, double flat) { Improver(body, flat).run(); }
+void improve(Body& body, const SurfaceTree& given, double error) { Improver(body, given, error).run(); }
 
 }  // namespace bromesh::volume

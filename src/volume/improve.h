@@ -1,6 +1,7 @@
 #pragma once
 
 #include "delaunay3.h"
+#include "surface_tree.h"
 
 namespace bromesh::volume {
 
@@ -17,8 +18,9 @@ struct Body {
 double shape(V3 a, V3 b, V3 c, V3 d);
 
 /// Takes out what Delaunay leaves of slivers, by exchanging edges and faces, moving
-/// inner points, and dropping flat ones that lie on the surface (at most `flat` high).
+/// inner points, and dropping flat ones that lie on the surface, where what comes up in
+/// their place is no farther than `error` from the surface that was `given`.
 /// Every step makes the worst of the tetrahedra it touches better.
-void improve(Body& body, double flat);
+void improve(Body& body, const SurfaceTree& given, double error);
 
 }  // namespace bromesh::volume

@@ -241,7 +241,8 @@ private:
         to.push_back(surface_.nearest((sides[0] == longest ? p + q : sides[1] == longest ? q + r : r + p) * 0.5).at);
         if (!off && !large) return offer(to.front(), Kind::Face, std::max(least_, shortest), c);
         const double wide = std::min(radius, longest) * 0.35;
-        for (const double limit : {std::max(least_, wide), least_})
+        // (Nearer than its own shortest side only where the surface is missed: a smaller side makes smaller ones all about it.)
+        for (const double limit : {std::max(least_, wide), off ? least_ : std::max(least_, std::min(wide, shortest))})
             for (const V3 x : to)
                 if (offer(x, Kind::Face, limit, c)) return true;
         return false;
@@ -260,7 +261,7 @@ private:
         const bool large = radius > 0.75 * size_;
         if (!large && radius <= 2 * shortest) return false;
         const V3 q = a + o;
-        const double limit = std::max(least_, large ? std::min(radius, size_) * 0.25 : shortest);
+        const double limit = std::max(least_, large ? std::min(radius, size_) * 0.5 : shortest);
         const auto near = surface_.nearest(q);
         if (near.d < -0.3 * std::min(radius, size_)) return offer(q, Kind::Inner, limit, c);
         if (near.d <= 0.3 * radius) return offer(near.at, Kind::Face, limit, c);
@@ -526,7 +527,8 @@ TetMesh tetrahedralize(const double* positions, size_t vertices, const uint32_t*
         mesher.run();
         body = mesher.body(given);
     }
-    improve(body, error / 2);
+    const SurfaceTree given3(in.p, in.t);
+    improve(body, given3, error);
 
     TetMesh out;
     std::vector<int> as(body.p.size(), -1);
@@ -548,7 +550,7 @@ TetMesh tetrahedralize(const double* positions, size_t vertices, const uint32_t*
         for (size_t i = 0; i < 4; ++i)
             if (c.n[i] < 0) skin.push_back({as[u(c.v[u(kFace[i][0])])], as[u(c.v[u(kFace[i][2])])], as[u(c.v[u(kFace[i][1])])]});
     }
-    const SurfaceTree given3(in.p, in.t), made(p, skin);
+    const SurfaceTree made(p, skin);
     double worst = 0;
     for (const Triangle& t : skin) {
         const auto near = given3.nearest((p[u(t[0])] + p[u(t[1])] + p[u(t[2])]) * (1.0 / 3));

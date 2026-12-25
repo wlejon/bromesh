@@ -162,6 +162,20 @@ TEST(tetrahedra_plain_bodies) {
         }
 }
 
+// As many as the size asks for, about, however fine the sides of a round body are.
+TEST(tetrahedra_no_more_than_asked) {
+    for (const int sides : {16, 48, 142})
+        for (const float half : {10.0f, 100.0f}) {
+            const MeshData rod = cylinder(10, half, sides);
+            const TetMesh m = fill(rod, {.size = 5, .error = 0.6});
+            const size_t count = m.tetrahedra.size() / 4;
+            const double want = 8.5 * m.volume / (5 * 5 * 5);
+            std::printf("  rod of %d sides, %g long: %zu tetrahedra, %.0f by size, dihedral from %.1f, poor %zu\n", sides, 2 * half, count, want, m.smallestDihedral, m.poor);
+            ASSERT(conforms(m) && static_cast<double>(count) < 3 * want, "a rod: no more tetrahedra than its size asks for");
+            ASSERT(m.poor * 10 < count && m.error < 1.2, "a rod: few poor ones, within its error");
+        }
+}
+
 TEST(tetrahedra_refuses) {
     MeshData m = box(1, 1, 1);
     m.indices.resize(m.indices.size() - 3);
