@@ -37,6 +37,7 @@ public:
             if (round == 20) break;
             settle();
         }
+        mend();
         check();
     }
 
@@ -359,14 +360,97 @@ private:
         std::unordered_map<uint64_t, int> count;
         for (const Triangle& t : skin)
             for (size_t k = 0; k < 3; ++k) ++count[Delaunay3::key(t[k], t[(k + 1) % 3])];
-        for (const auto& [key, n] : count)
-            if (n != 2) to.push_back({surface_.nearest((d_.at(static_cast<int>(key >> 32)) + d_.at(static_cast<int>(key & 0xffffffffu))) * 0.5).at, -1});
         bool any = false;
+        // Where it meets itself in an edge a point may help; mend() sees to what is left.
+        for (const auto& [key, n] : count) {
+            const V3 a = d_.at(static_cast<int>(key >> 32)), b = d_.at(static_cast<int>(key & 0xffffffffu));
+            if (n != 2) any |= offer(surface_.nearest((a + b) * 0.5).at, Kind::Face, std::max(least_, 0.3 * apart(a, b)), last_);
+        }
         for (const auto& [q, given] : to) any |= offer(q, Kind::Face, least_, last_, given);
         for (const Segment& s : std::vector<Segment>(segments_))
             if (s.alive && !count.contains(Delaunay3::key(s.a, s.b)))
                 if (const auto it = segmentOf_.find(Delaunay3::key(s.a, s.b)); it != segmentOf_.end()) any |= cut(it->second, 0);
         return any;
+    }
+
+    /// The cells about a point in parts that hang together by faces, each all inside or all outside.
+    std::vector<std::vector<int>> partsAbout(int v) {
+        d_.star(v, star_);
+        std::vector<int> left = star_;
+        std::vector<std::vector<int>> parts;
+        while (!left.empty()) {
+            auto& part = parts.emplace_back(1, left.back());
+            left.pop_back();
+            for (size_t k = 0; k < part.size(); ++k) {
+                const Cell& c = d_.cell(part[k]);
+                for (size_t i = 0; i < 4; ++i) {
+                    if (c.v[i] == v || c.n[i] < 0 || d_.cell(c.n[i]).inside != c.inside) continue;
+                    if (const auto it = std::find(left.begin(), left.end(), c.n[i]); it != left.end()) part.push_back(*it), left.erase(it);
+                }
+            }
+        }
+        return parts;
+    }
+    /// Whether both inside and outside are found about an edge.
+    bool divides(int a, int b) {
+        bool in = false, out = false;
+        d_.star(a, star_);
+        for (const int c : star_)
+            if (const Cell& t = d_.cell(c); std::find(t.v.begin(), t.v.end(), b) != t.v.end()) (t.inside ? in : out) = true;
+        return in && out;
+    }
+    /// Cells taken in or left out, unless a crease would be lost by it.
+    bool turn(const std::vector<int>& part, std::unordered_map<int, int>& turned) {
+        for (const int c : part) {
+            const Cell& t = d_.cell(c);
+            if (*std::min_element(t.v.begin(), t.v.end()) < 4) return false;
+            if (const auto it = turned.find(c); it != turned.end() && it->second >= 2) return false;
+        }
+        for (const int c : part) d_.cell(c).inside = !d_.cell(c).inside;
+        for (const int c : part) {
+            const std::array<int, 4> v = d_.cell(c).v;
+            for (size_t i = 0; i < 4; ++i)
+                for (size_t k = i + 1; k < 4; ++k)
+                    if (segmentOf_.contains(Delaunay3::key(v[i], v[k])) && !divides(v[i], v[k])) {
+                        for (const int o : part) d_.cell(o).inside = !d_.cell(o).inside;
+                        return false;
+                    }
+        }
+        for (const int c : part) ++turned[c];
+        return true;
+    }
+    /// About a point of a sound surface there is one part inside and one outside. Where
+    /// there are more, the tetrahedra meet in an edge or a point only, and the part that
+    /// lies nearest to the surface changes sides: such are the flat ones upon it.
+    void mend() {
+        std::vector<int> open;
+        std::vector<uint8_t> waits(d_.p.size(), 0);
+        const auto look = [&](int v) {
+            if (v >= 4 && !waits[u(v)]) waits[u(v)] = 1, open.push_back(v);
+        };
+        for (const Triangle& t : skin())
+            for (const int v : t) look(v);
+        std::unordered_map<int, int> turned;
+        while (!open.empty()) {
+            const int v = open.back();
+            open.pop_back();
+            waits[u(v)] = 0;
+            const std::vector<std::vector<int>> parts = partsAbout(v);
+            if (parts.size() <= 2) continue;
+            std::vector<std::pair<double, size_t>> order;
+            for (size_t k = 0; k < parts.size(); ++k) {
+                double far = 0;
+                for (const int c : parts[k]) far = std::max(far, std::fabs(surface_.nearest(middle(d_.cell(c).v)).d));
+                order.push_back({far, k});
+            }
+            std::sort(order.begin(), order.end());
+            for (const auto& [far, k] : order) {
+                if (!turn(parts[k], turned)) continue;
+                for (const int c : parts[k])
+                    for (const int w : d_.cell(c).v) look(w);
+                break;
+            }
+        }
     }
 
     void check() const {

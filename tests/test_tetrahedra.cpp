@@ -31,6 +31,12 @@ bool conforms(const TetMesh& m) {
         if (n > 2) return false;
         skin += n == 1;
     }
+    // Each side of a surface triangle is another's, turned round, and used once.
+    std::map<std::pair<uint32_t, uint32_t>, int> sides;
+    for (size_t t = 0; t < m.triangles.size(); t += 3)
+        for (size_t k = 0; k < 3; ++k) ++sides[{m.triangles[t + k], m.triangles[t + (k + 1) % 3]}];
+    for (const auto& [s, n] : sides)
+        if (n != 1 || !sides.count({s.second, s.first})) return false;
     return skin * 3 == m.triangles.size();
 }
 
@@ -133,6 +139,27 @@ TEST(tetrahedra_curved) {
     ASSERT(std::fabs(ball.volume - 4.18879) < 0.2, "ball: volume");
     ASSERT(std::fabs(ring.volume - 3.15827) < 0.35, "ring: volume");
     std::printf("  ball: %zu tetrahedra, dihedral from %.1f, poor %zu\n", ball.tetrahedra.size() / 4, ball.smallestDihedral, ball.poor);
+}
+
+TEST(tetrahedra_plain_bodies) {
+    // Whatever is asked of a plain body, no tetrahedra may meet in an edge only.
+    for (const double size : {0.3, 0.4, 0.5, 0.7, 1.0})
+        for (const double error : {0.03, 0.02, 0.01, 0.006}) {
+            TetOptions o;
+            o.size = size, o.error = error;
+            for (const MeshData& m : {sphere(1, 48, 32), cylinder(0.5f, 1, 48), torus(1, 0.35f, 48, 24)}) {
+                std::string said;
+                bool good = false;
+                try {
+                    const TetMesh t = fill(m, o);
+                    good = conforms(t) && t.error <= 2 * error;
+                } catch (const std::runtime_error& e) {
+                    said = e.what();
+                }
+                if (!good) std::printf("  %zu triangles, size %g, error %g: %s\n", m.indices.size() / 3, size, error, said.empty() ? "unsound" : said.c_str());
+                ASSERT(good, "a plain body is filled");
+            }
+        }
 }
 
 TEST(tetrahedra_refuses) {
