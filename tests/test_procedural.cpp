@@ -143,6 +143,47 @@ TEST(lsystem_parse_modules) {
     ASSERT(m[5].symbol == 'F', "trailing F");
 }
 
+TEST(space_colonization_never_grows_the_same_twig_twice) {
+    // Two attractors, one to each side of a tip: every child of it stands no
+    // nearer to either than the tip does, unless it makes for one of them.
+    SpaceColonizationOptions opts;
+    opts.attractionRadius = 6.0f;
+    opts.killRadius = 0.55f;
+    opts.segmentLength = 0.34f;
+    opts.maxIterations = 200;
+    std::vector<std::vector<Vec3>> fields = {{{-2.0f, 1.0f, 0.0f}, {2.0f, 1.0f, 0.0f}}};
+    for (int seed = 1; seed <= 24; ++seed) {
+        std::mt19937 rng(seed);
+        std::uniform_real_distribution<float> uni(-2.5f, 2.5f);
+        std::vector<Vec3> ball;
+        while (ball.size() < 420) {
+            Vec3 p{uni(rng), uni(rng), uni(rng)};
+            if (vdot(p, p) <= 6.25f) ball.push_back({p.x, p.y + 4.6f, p.z});
+        }
+        fields.push_back(ball);
+    }
+    for (const auto& attractors : fields) {
+        auto segs = spaceColonize(attractors, {{0, 0, 0}}, {0, 1, 0}, opts);
+        ASSERT(segs.size() > 4, "produced segments");
+        size_t twice = 0;
+        for (size_t i = 0; i < segs.size(); ++i) {
+            for (size_t j = i + 1; j < segs.size(); ++j) {
+                Vec3 d = segs[i].to - segs[j].to;
+                if (vdot(d, d) < 1e-6f) ++twice;
+            }
+        }
+        ASSERT(twice == 0, "no two twigs end in one place");
+        // All that could be reached was: no attractor is left out of a killRadius.
+        size_t left = 0;
+        for (const Vec3& a : attractors) {
+            float best = 1e9f;
+            for (const auto& s : segs) { Vec3 d = a - s.to; best = std::min(best, vdot(d, d)); }
+            if (best > opts.killRadius * opts.killRadius) ++left;
+        }
+        ASSERT(left == 0, "every attractor was reached");
+    }
+}
+
 TEST(space_colonization_connectivity) {
     std::vector<Vec3> attractors;
     std::mt19937 rng(7);

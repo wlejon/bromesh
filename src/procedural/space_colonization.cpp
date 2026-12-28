@@ -56,10 +56,19 @@ std::vector<BranchSegment> spaceColonize(
 
     std::vector<Vec3> growthAccum(0);
     std::vector<int>  growthCount(0);
+    std::vector<int>  growthNearest(0);   // of the attractors pulling a node, the one it is nearest to
+    std::vector<float> growthNearest2(0);
+    // A step onto a node that is already there is no growth: a tip held between
+    // attractors that no child of it is nearer to would repeat it every round.
+    const auto taken = [&](const Vec3& p) {
+        return nodeHash.nearest(p, 0.05f * opts.segmentLength) >= 0;
+    };
 
     for (int iter = 0; iter < opts.maxIterations; ++iter) {
         growthAccum.assign(nodes.size(), Vec3{0, 0, 0});
         growthCount.assign(nodes.size(), 0);
+        growthNearest.assign(nodes.size(), -1);
+        growthNearest2.assign(nodes.size(), 0.0f);
 
         // For each live attractor, find nearest node within attractionRadius.
         bool anyInfluence = false;
@@ -68,7 +77,13 @@ std::vector<BranchSegment> spaceColonize(
             int32_t nearest = nodeHash.nearest(attractors[a], opts.attractionRadius);
             if (nearest < 0) continue;
             (void)r2Attr;
-            Vec3 dir = vnorm(attractors[a] - nodes[nearest].pos);
+            const Vec3 to = attractors[a] - nodes[nearest].pos;
+            const float to2 = vdot(to, to);
+            if (growthNearest[nearest] < 0 || to2 < growthNearest2[nearest]) {
+                growthNearest[nearest] = static_cast<int>(a);
+                growthNearest2[nearest] = to2;
+            }
+            Vec3 dir = vnorm(to);
             growthAccum[nearest] += dir;
             growthCount[nearest] += 1;
             anyInfluence = true;
@@ -85,6 +100,10 @@ std::vector<BranchSegment> spaceColonize(
             }
             (void)initDir;
             Vec3 newPos = nodes[i].pos + dir * opts.segmentLength;
+            if (taken(newPos)) {
+                dir = vnormOr(attractors[growthNearest[i]] - nodes[i].pos, dir);
+                newPos = nodes[i].pos + dir * opts.segmentLength;
+            }
 
             // Obstacle test on the candidate growth step. Re-aim along the
             // surface tangent up to `obstacleSteer` radians; if still
@@ -148,6 +167,8 @@ std::vector<BranchSegment> spaceColonize(
                     }
                 }
             }
+
+            if (taken(newPos)) continue;
 
             BranchSegment seg;
             // The segment ending at the parent node also identifies the
