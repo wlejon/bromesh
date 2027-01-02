@@ -137,6 +137,48 @@ bool validateBinaryFbx(const uint8_t* data, size_t size) {
     return validateBinaryRecordList(data, size, is64, pos, 0, totalRecords);
 }
 
+int fbxLayerValuesCount(const ofbx::IElement& geoElem, const char* layerName,
+                        int wantedLayerIndex, const char* dataName, int components) {
+    int result = 0;
+    for (const ofbx::IElement* child = geoElem.getFirstChild(); child; child = child->getSibling()) {
+        if (child->getID() != layerName) continue;
+        if (wantedLayerIndex >= 0) {
+            const ofbx::IElementProperty* lp = child->getFirstProperty();
+            const int idx = lp ? lp->getValue().toInt() : 0;
+            if (idx != wantedLayerIndex) continue;
+        }
+        const ofbx::IElement* dataElem = nullptr;
+        for (const ofbx::IElement* sub = child->getFirstChild(); sub; sub = sub->getSibling()) {
+            if (sub->getID() == dataName) {
+                dataElem = sub;
+                break;
+            }
+        }
+        const ofbx::IElementProperty* dp = dataElem ? dataElem->getFirstProperty() : nullptr;
+        int rawCount = 0;
+        if (dp) {
+            const auto type = dp->getType();
+            if (type == ofbx::IElementProperty::ARRAY_DOUBLE ||
+                type == ofbx::IElementProperty::ARRAY_FLOAT ||
+                type == ofbx::IElementProperty::ARRAY_INT ||
+                type == ofbx::IElementProperty::ARRAY_LONG) {
+                rawCount = dp->getCount();
+            } else if (dp->getValue().is_binary) {
+                for (const ofbx::IElementProperty* p = dp; p; p = p->getNext()) ++rawCount;
+            } else {
+                // Malformed ASCII inline-scalar UV:/Colors: without `*N { a: ... }`;
+                // OpenFBX parseTextArray only reads first_property->value and leaves
+                // trailing components uninitialized.
+                rawCount = 0;
+            }
+        }
+        const int count = rawCount > 0 ? rawCount / components : 0;
+        if (wantedLayerIndex < 0) return count;
+        result = count;
+    }
+    return result;
+}
+
 }  // namespace
 
 std::vector<MeshData> loadFBX(const std::string& path) {
@@ -205,9 +247,14 @@ std::vector<MeshData> loadFBX(const std::string& path) {
         auto uvs = geoData.getUVs(0);
         auto colors = geoData.getColors();
 
+        const ofbx::IElement& geoElem = fbxMesh->getGeometry() ? fbxMesh->getGeometry()->element : fbxMesh->element;
+        const int uvValuesCount = uvs.indices ? fbxLayerValuesCount(geoElem, "LayerElementUV", 0, "UV", 2) : uvs.count;
+        const int colorValuesCount =
+            colors.indices ? fbxLayerValuesCount(geoElem, "LayerElementColor", -1, "Colors", 4) : colors.count;
+
         bool hasNormals = normals.values != nullptr && normals.count > 0;
-        bool hasUVs = uvs.values != nullptr && uvs.count > 0;
-        bool hasColors = colors.values != nullptr && colors.count > 0;
+        bool hasUVs = uvs.values != nullptr && uvs.count > 0 && uvValuesCount > 0;
+        bool hasColors = colors.values != nullptr && colors.count > 0 && colorValuesCount > 0;
 
         if (positions.values == nullptr || positions.count <= 0) continue;
 
@@ -277,7 +324,7 @@ std::vector<MeshData> loadFBX(const std::string& path) {
                         if (hasUVs) {
                             int uIdx = (uvs.indices && idx < uvs.count) ? uvs.indices[idx] : idx;
                             uIdx = decodeFbxIdx(uIdx);
-                            if (idx < uvs.count && uIdx >= 0 && (uvs.indices || uIdx < uvs.count)) {
+                            if (idx < uvs.count && uIdx >= 0 && uIdx < uvValuesCount) {
                                 mesh.uvs.push_back(uvs.values[uIdx].x);
                                 mesh.uvs.push_back(uvs.values[uIdx].y);
                             } else {
@@ -289,7 +336,7 @@ std::vector<MeshData> loadFBX(const std::string& path) {
                         if (hasColors) {
                             int cIdx = (colors.indices && idx < colors.count) ? colors.indices[idx] : idx;
                             cIdx = decodeFbxIdx(cIdx);
-                            if (idx < colors.count && cIdx >= 0 && (colors.indices || cIdx < colors.count)) {
+                            if (idx < colors.count && cIdx >= 0 && cIdx < colorValuesCount) {
                                 mesh.colors.push_back(colors.values[cIdx].x);
                                 mesh.colors.push_back(colors.values[cIdx].y);
                                 mesh.colors.push_back(colors.values[cIdx].z);

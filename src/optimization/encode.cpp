@@ -145,7 +145,7 @@ MeshData decodeMesh(const EncodedMesh& encoded, bool hasNormals, bool hasUVs, bo
 
 std::vector<uint8_t> encodeIndexBuffer(const std::vector<uint32_t>& indices, size_t vertexCount) {
 #ifdef BROMESH_HAS_MESHOPTIMIZER
-    if (indices.empty()) return {};
+    if (indices.empty() || indices.size() % 3 != 0) return {};
 
     size_t bound = meshopt_encodeIndexBufferBound(indices.size(), vertexCount);
     std::vector<uint8_t> encoded(bound);
@@ -163,7 +163,7 @@ std::vector<uint8_t> encodeIndexBuffer(const std::vector<uint32_t>& indices, siz
 
 std::vector<uint32_t> decodeIndexBuffer(const std::vector<uint8_t>& data, size_t indexCount) {
 #ifdef BROMESH_HAS_MESHOPTIMIZER
-    if (data.empty()) return {};
+    if (data.empty() || indexCount == 0 || indexCount % 3 != 0) return {};
 
     std::vector<uint32_t> indices(indexCount);
     int result = meshopt_decodeIndexBuffer(

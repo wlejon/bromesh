@@ -79,6 +79,10 @@ GaussianSplatCloud loadSplatPLY(const std::string& path) {
         if (header.vertexStride <= 0) return {};
         if (header.vertexCount > (fileData.size() - header.dataOffset) / static_cast<size_t>(header.vertexStride))
             return {};
+    } else {
+        if (header.vertexProps.empty() ||
+            header.vertexCount > (fileData.size() - header.dataOffset) / header.vertexProps.size())
+            return {};
     }
 
     const auto& props = header.vertexProps;

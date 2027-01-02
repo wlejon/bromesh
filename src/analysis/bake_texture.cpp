@@ -126,26 +126,47 @@ struct TexelInfo {
     float nrm[3] = {0, 0, 0};
 };
 
+static constexpr size_t kMaxBakePixels = 16384ull * 16384ull;
+
+static bool validBakeDims(int w, int h, size_t& outPixels) {
+    if (w <= 0 || h <= 0) return false;
+    const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
+    if (pixels > kMaxBakePixels) return false;
+    outPixels = pixels;
+    return true;
+}
+
 static std::vector<TexelInfo> rasterizeUVSpace(const MeshData& mesh, int w, int h) {
-    std::vector<TexelInfo> texels(w * h);
+    size_t pixelCount = 0;
+    if (!validBakeDims(w, h, pixelCount)) return {};
+    std::vector<TexelInfo> texels(pixelCount);
+    const size_t vertCount = mesh.vertexCount();
     const size_t triCount = mesh.triangleCount();
     const bool hasNormals = mesh.hasNormals();
+    const float maxXf = static_cast<float>(w - 1);
+    const float maxYf = static_cast<float>(h - 1);
 
     for (size_t t = 0; t < triCount; ++t) {
         uint32_t i0 = mesh.indices[t*3+0];
         uint32_t i1 = mesh.indices[t*3+1];
         uint32_t i2 = mesh.indices[t*3+2];
+        if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
 
         // UV coords in pixel space
         float u0 = mesh.uvs[i0*2+0] * w, v0 = mesh.uvs[i0*2+1] * h;
         float u1 = mesh.uvs[i1*2+0] * w, v1 = mesh.uvs[i1*2+1] * h;
         float u2 = mesh.uvs[i2*2+0] * w, v2 = mesh.uvs[i2*2+1] * h;
+        if (!std::isfinite(u0) || !std::isfinite(v0) ||
+            !std::isfinite(u1) || !std::isfinite(v1) ||
+            !std::isfinite(u2) || !std::isfinite(v2))
+            continue;
 
-        // Bounding box in pixel coords
-        int minX = std::max(0, (int)std::floor(std::min({u0, u1, u2})));
-        int maxX = std::min(w - 1, (int)std::ceil(std::max({u0, u1, u2})));
-        int minY = std::max(0, (int)std::floor(std::min({v0, v1, v2})));
-        int maxY = std::min(h - 1, (int)std::ceil(std::max({v0, v1, v2})));
+        // Bounding box in pixel coords (clamped in float before int cast)
+        int minX = static_cast<int>(std::clamp(std::floor(std::min({u0, u1, u2})), 0.0f, maxXf));
+        int maxX = static_cast<int>(std::clamp(std::ceil(std::max({u0, u1, u2})), 0.0f, maxXf));
+        int minY = static_cast<int>(std::clamp(std::floor(std::min({v0, v1, v2})), 0.0f, maxYf));
+        int maxY = static_cast<int>(std::clamp(std::ceil(std::max({v0, v1, v2})), 0.0f, maxYf));
+        if (minX > maxX || minY > maxY) continue;
 
         for (int y = minY; y <= maxY; ++y) {
             for (int x = minX; x <= maxX; ++x) {
@@ -214,21 +235,24 @@ TextureBuffer bakeAmbientOcclusionToTexture(const MeshData& mesh,
                                              int texWidth, int texHeight,
                                              int numRays, float maxDistance) {
     TextureBuffer buf;
-    if (mesh.empty() || !mesh.hasUVs() || !mesh.hasNormals() || mesh.indices.empty())
+    size_t pixelCount = 0;
+    if (mesh.empty() || !mesh.hasUVs() || !mesh.hasNormals() || mesh.indices.empty() ||
+        numRays <= 0 || !validBakeDims(texWidth, texHeight, pixelCount))
         return buf;
 
     buf.width = texWidth;
     buf.height = texHeight;
     buf.channels = 1;
-    buf.pixels.resize(texWidth * texHeight, 0.0f);
+    buf.pixels.resize(pixelCount, 0.0f);
 
     if (maxDistance <= 0.0f) maxDistance = autoMaxDistance(mesh);
 
     auto texels = rasterizeUVSpace(mesh, texWidth, texHeight);
     auto samples = generateHemisphereSamples(numRays);
+    const size_t vertCount = mesh.vertexCount();
     const size_t triCount = mesh.triangleCount();
 
-    for (int i = 0; i < texWidth * texHeight; ++i) {
+    for (size_t i = 0; i < pixelCount; ++i) {
         const auto& texel = texels[i];
         if (texel.triIndex < 0) continue;
 
@@ -252,6 +276,7 @@ TextureBuffer bakeAmbientOcclusionToTexture(const MeshData& mesh,
                 uint32_t i0 = mesh.indices[t*3+0];
                 uint32_t i1 = mesh.indices[t*3+1];
                 uint32_t i2 = mesh.indices[t*3+2];
+                if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
 
                 float hitT;
                 if (rayTriangleIntersect(orig, dir,
@@ -273,7 +298,9 @@ TextureBuffer bakeCurvatureToTexture(const MeshData& mesh,
                                       int texWidth, int texHeight,
                                       float scale) {
     TextureBuffer buf;
-    if (mesh.empty() || !mesh.hasUVs() || !mesh.hasNormals() || mesh.indices.empty())
+    size_t pixelCount = 0;
+    if (mesh.empty() || !mesh.hasUVs() || !mesh.hasNormals() || mesh.indices.empty() ||
+        !validBakeDims(texWidth, texHeight, pixelCount))
         return buf;
 
     // First compute per-vertex curvature
@@ -283,6 +310,7 @@ TextureBuffer bakeCurvatureToTexture(const MeshData& mesh,
     std::vector<std::vector<uint32_t>> adj(vertCount);
     for (size_t t = 0; t < triCount; ++t) {
         uint32_t v[3] = {mesh.indices[t*3+0], mesh.indices[t*3+1], mesh.indices[t*3+2]};
+        if (v[0] >= vertCount || v[1] >= vertCount || v[2] >= vertCount) continue;
         for (int i = 0; i < 3; ++i) {
             uint32_t a = v[i], b = v[(i+1)%3];
             auto addUnique = [](std::vector<uint32_t>& list, uint32_t val) {
@@ -324,17 +352,18 @@ TextureBuffer bakeCurvatureToTexture(const MeshData& mesh,
     buf.width = texWidth;
     buf.height = texHeight;
     buf.channels = 1;
-    buf.pixels.resize(texWidth * texHeight, 0.5f); // default: flat
+    buf.pixels.resize(pixelCount, 0.5f); // default: flat
 
     auto texels = rasterizeUVSpace(mesh, texWidth, texHeight);
 
-    for (int i = 0; i < texWidth * texHeight; ++i) {
+    for (size_t i = 0; i < pixelCount; ++i) {
         const auto& texel = texels[i];
         if (texel.triIndex < 0) continue;
 
         uint32_t i0 = mesh.indices[texel.triIndex*3+0];
         uint32_t i1 = mesh.indices[texel.triIndex*3+1];
         uint32_t i2 = mesh.indices[texel.triIndex*3+2];
+        if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
 
         float c = texel.baryU * curvature[i0] +
                   texel.baryV * curvature[i1] +
@@ -351,21 +380,24 @@ TextureBuffer bakeThicknessToTexture(const MeshData& mesh,
                                       int texWidth, int texHeight,
                                       int numRays, float maxDistance) {
     TextureBuffer buf;
-    if (mesh.empty() || !mesh.hasUVs() || !mesh.hasNormals() || mesh.indices.empty())
+    size_t pixelCount = 0;
+    if (mesh.empty() || !mesh.hasUVs() || !mesh.hasNormals() || mesh.indices.empty() ||
+        numRays <= 0 || !validBakeDims(texWidth, texHeight, pixelCount))
         return buf;
 
     buf.width = texWidth;
     buf.height = texHeight;
     buf.channels = 1;
-    buf.pixels.resize(texWidth * texHeight, 1.0f);
+    buf.pixels.resize(pixelCount, 1.0f);
 
     if (maxDistance <= 0.0f) maxDistance = autoMaxDistance(mesh) * 2.0f;
 
     auto texels = rasterizeUVSpace(mesh, texWidth, texHeight);
     auto samples = generateHemisphereSamples(numRays);
+    const size_t vertCount = mesh.vertexCount();
     const size_t triCount = mesh.triangleCount();
 
-    for (int i = 0; i < texWidth * texHeight; ++i) {
+    for (size_t i = 0; i < pixelCount; ++i) {
         const auto& texel = texels[i];
         if (texel.triIndex < 0) continue;
 
@@ -394,6 +426,7 @@ TextureBuffer bakeThicknessToTexture(const MeshData& mesh,
                 uint32_t i0 = mesh.indices[t*3+0];
                 uint32_t i1 = mesh.indices[t*3+1];
                 uint32_t i2 = mesh.indices[t*3+2];
+                if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
 
                 float hitT;
                 if (rayTriangleIntersect(orig, dir,
@@ -418,17 +451,19 @@ TextureBuffer bakeThicknessToTexture(const MeshData& mesh,
 TextureBuffer bakeNormalsToTexture(const MeshData& mesh,
                                     int texWidth, int texHeight) {
     TextureBuffer buf;
-    if (mesh.empty() || !mesh.hasUVs() || !mesh.hasNormals() || mesh.indices.empty())
+    size_t pixelCount = 0;
+    if (mesh.empty() || !mesh.hasUVs() || !mesh.hasNormals() || mesh.indices.empty() ||
+        !validBakeDims(texWidth, texHeight, pixelCount))
         return buf;
 
     buf.width = texWidth;
     buf.height = texHeight;
     buf.channels = 4;
-    buf.pixels.resize(texWidth * texHeight * 4, 0.0f);
+    buf.pixels.resize(pixelCount * 4, 0.0f);
 
     auto texels = rasterizeUVSpace(mesh, texWidth, texHeight);
 
-    for (int i = 0; i < texWidth * texHeight; ++i) {
+    for (size_t i = 0; i < pixelCount; ++i) {
         const auto& texel = texels[i];
         if (texel.triIndex < 0) continue;
 
@@ -446,17 +481,19 @@ TextureBuffer bakeNormalsToTexture(const MeshData& mesh,
 TextureBuffer bakePositionToTexture(const MeshData& mesh,
                                      int texWidth, int texHeight) {
     TextureBuffer buf;
-    if (mesh.empty() || !mesh.hasUVs() || mesh.indices.empty())
+    size_t pixelCount = 0;
+    if (mesh.empty() || !mesh.hasUVs() || mesh.indices.empty() ||
+        !validBakeDims(texWidth, texHeight, pixelCount))
         return buf;
 
     buf.width = texWidth;
     buf.height = texHeight;
     buf.channels = 4;
-    buf.pixels.resize(texWidth * texHeight * 4, 0.0f);
+    buf.pixels.resize(pixelCount * 4, 0.0f);
 
     auto texels = rasterizeUVSpace(mesh, texWidth, texHeight);
 
-    for (int i = 0; i < texWidth * texHeight; ++i) {
+    for (size_t i = 0; i < pixelCount; ++i) {
         const auto& texel = texels[i];
         if (texel.triIndex < 0) continue;
 
@@ -496,8 +533,9 @@ bool saveImageTGA(const TextureBuffer& buf, const std::string& path) {
     out.write(reinterpret_cast<const char*>(header), 18);
 
     auto toU8 = [](float val) -> uint8_t {
-        float c = std::clamp(val, 0.0f, 1.0f);
-        return static_cast<uint8_t>(std::round(c * 255.0f));
+        if (!(val > 0.0f)) return 0;
+        if (val >= 1.0f) return 255;
+        return static_cast<uint8_t>(std::round(val * 255.0f));
     };
 
     // Pixels are written row-major bottom-to-top (matching TextureBuffer layout)
@@ -545,17 +583,21 @@ Image textureToImage(const TextureBuffer& buf, const std::string& name) {
     Image img;
     img.name = name;
     img.mimeType = "image/png";
-    if (buf.width <= 0 || buf.height <= 0 || buf.channels <= 0 || buf.pixels.empty()) {
+    if (buf.width <= 0 || buf.height <= 0 ||
+        (buf.channels != 1 && buf.channels != 3 && buf.channels != 4) ||
+        buf.pixels.size() < static_cast<size_t>(buf.width) * static_cast<size_t>(buf.height) *
+                                static_cast<size_t>(buf.channels)) {
         return img;
     }
 
     img.width = buf.width;
     img.height = buf.height;
-    img.data.resize(static_cast<size_t>(buf.width) * buf.height * 4);
+    img.data.resize(static_cast<size_t>(buf.width) * static_cast<size_t>(buf.height) * 4);
 
     auto toU8 = [](float val) -> uint8_t {
-        float c = std::clamp(val, 0.0f, 1.0f);
-        return static_cast<uint8_t>(std::round(c * 255.0f));
+        if (!(val > 0.0f)) return 0;
+        if (val >= 1.0f) return 255;
+        return static_cast<uint8_t>(std::round(val * 255.0f));
     };
 
     // TextureBuffer is bottom-to-top (y=0 is bottom).
