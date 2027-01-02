@@ -1,6 +1,10 @@
 #include "host_mesh_internal.h"
+#include <algorithm>
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
+#include <type_traits>
 
 namespace bromesh::api {
 
@@ -75,7 +79,14 @@ void readNum(Value obj, const char* key, T& out) {
     Value v = ev::getProperty(obj, key);
     if (ev::isNumber(v)) {
         const double d = ev::toDouble(v);
-        if (std::isfinite(d)) out = static_cast<T>(d);
+        if (!std::isfinite(d)) return;
+        if constexpr (std::is_integral_v<T>) {
+            const double lo = static_cast<double>(std::numeric_limits<T>::min());
+            const double hi = static_cast<double>(std::numeric_limits<T>::max());
+            out = static_cast<T>(std::clamp(d, lo, hi));
+        } else {
+            out = static_cast<T>(d);
+        }
     }
 }
 
@@ -89,33 +100,42 @@ bromesh::WeightingOptions weightingOptionsFromObject(Value in) {
     Value mVal = ev::getProperty(opts, "method");
     if (ev::isString(mVal)) wo.method = bromesh::parseWeightingMethod(ev::toUtf8(mVal).c_str());
     readNum(opts, "smoothIterations", wo.smoothIterations);
+    wo.smoothIterations = std::clamp(wo.smoothIterations, 0, 1000);
     readNum(opts, "smoothAlpha", wo.smoothAlpha);
     readNum(opts, "minWeight", wo.minWeight);
 
     Rooted v(ev::getProperty(opts, "voxel"));
     if (ev::isObject(v)) {
         readNum(v, "maxResolution", wo.voxel.maxResolution);
+        wo.voxel.maxResolution = std::clamp(wo.voxel.maxResolution, 8, 512);
         readNum(v, "maxInfluences", wo.voxel.maxInfluences);
+        wo.voxel.maxInfluences = std::clamp(wo.voxel.maxInfluences, 1, 16);
         readNum(v, "falloffPower", wo.voxel.falloffPower);
         readNum(v, "minWeight", wo.voxel.minWeight);
         readNum(v, "smoothIterations", wo.voxel.smoothIterations);
+        wo.voxel.smoothIterations = std::clamp(wo.voxel.smoothIterations, 0, 1000);
         readNum(v, "smoothAlpha", wo.voxel.smoothAlpha);
     }
     v.p.set(ev::getProperty(opts, "boneHeat"));
     if (ev::isObject(v)) {
         readNum(v, "maxInfluences", wo.boneHeat.maxInfluences);
+        wo.boneHeat.maxInfluences = std::clamp(wo.boneHeat.maxInfluences, 1, 16);
         readNum(v, "minWeight", wo.boneHeat.minWeight);
         readNum(v, "heatStrength", wo.boneHeat.heatStrength);
         readNum(v, "solverTol", wo.boneHeat.solverTol);
         readNum(v, "solverMaxIter", wo.boneHeat.solverMaxIter);
+        wo.boneHeat.solverMaxIter = std::clamp(wo.boneHeat.solverMaxIter, 1, 100000);
     }
     v.p.set(ev::getProperty(opts, "bbw"));
     if (ev::isObject(v)) {
         readNum(v, "maxInfluences", wo.bbw.maxInfluences);
+        wo.bbw.maxInfluences = std::clamp(wo.bbw.maxInfluences, 1, 16);
         readNum(v, "minWeight", wo.bbw.minWeight);
         readNum(v, "anchorsPerBone", wo.bbw.anchorsPerBone);
+        wo.bbw.anchorsPerBone = std::clamp(wo.bbw.anchorsPerBone, 1, 1024);
         readNum(v, "eps", wo.bbw.eps);
         readNum(v, "maxIter", wo.bbw.maxIter);
+        wo.bbw.maxIter = std::clamp(wo.bbw.maxIter, 1, 100000);
     }
     return wo;
 }

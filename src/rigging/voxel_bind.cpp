@@ -76,7 +76,11 @@ struct Grid {
     float cell = 0.0f;
     Vec3 origin = {0, 0, 0}; // world position of voxel (0,0,0) lower corner
     std::vector<uint8_t> solid; // 1 = inside/boundary, 0 = empty
-    int idx(int x, int y, int z) const { return (z * sy + y) * sx + x; }
+    size_t idx(int x, int y, int z) const {
+        return (static_cast<size_t>(z) * static_cast<size_t>(sy) + static_cast<size_t>(y)) *
+                   static_cast<size_t>(sx) +
+               static_cast<size_t>(x);
+    }
     bool in(int x, int y, int z) const {
         return x >= 0 && x < sx && y >= 0 && y < sy && z >= 0 && z < sz;
     }
@@ -109,13 +113,20 @@ Grid makeGrid(const MeshData& mesh, int maxRes) {
     if (maxExt < 1e-12f) return g;
 
     // Padding: 2 cells each side for flood-fill exterior guarantee.
-    g.cell = maxExt / (float)std::max(8, maxRes - 4);
+    maxRes = std::clamp(maxRes, 8, 512);
+    g.cell = maxExt / static_cast<float>(std::max(8, maxRes - 4));
     int pad = 2;
-    g.sx = (int)std::ceil(ext[0] / g.cell) + 2 * pad;
-    g.sy = (int)std::ceil(ext[1] / g.cell) + 2 * pad;
-    g.sz = (int)std::ceil(ext[2] / g.cell) + 2 * pad;
+    g.sx = static_cast<int>(std::ceil(ext[0] / g.cell)) + 2 * pad;
+    g.sy = static_cast<int>(std::ceil(ext[1] / g.cell)) + 2 * pad;
+    g.sz = static_cast<int>(std::ceil(ext[2] / g.cell)) + 2 * pad;
+    constexpr size_t kMaxVoxels = size_t{1} << 27;  // 128M voxels (128 MiB solid array)
+    if (g.sx <= 0 || g.sy <= 0 || g.sz <= 0 ||
+        static_cast<size_t>(g.sx) > kMaxVoxels / static_cast<size_t>(g.sy) ||
+        static_cast<size_t>(g.sx) * static_cast<size_t>(g.sy) > kMaxVoxels / static_cast<size_t>(g.sz)) {
+        return Grid{};
+    }
     g.origin = { mn[0] - pad * g.cell, mn[1] - pad * g.cell, mn[2] - pad * g.cell };
-    g.solid.assign((size_t)g.sx * g.sy * g.sz, 0);
+    g.solid.assign(static_cast<size_t>(g.sx) * static_cast<size_t>(g.sy) * static_cast<size_t>(g.sz), 0);
     return g;
 }
 
