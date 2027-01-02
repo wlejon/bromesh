@@ -136,10 +136,13 @@ Grid makeGrid(const MeshData& mesh, int maxRes) {
 void rasterizeSurface(const MeshData& mesh, Grid& g) {
     const auto& pos = mesh.positions;
     const auto& idx = mesh.indices;
+    const size_t vertCount = mesh.vertexCount();
     for (size_t t = 0; t + 2 < idx.size(); t += 3) {
-        Vec3 a = { pos[idx[t]*3], pos[idx[t]*3+1], pos[idx[t]*3+2] };
-        Vec3 b = { pos[idx[t+1]*3], pos[idx[t+1]*3+1], pos[idx[t+1]*3+2] };
-        Vec3 c = { pos[idx[t+2]*3], pos[idx[t+2]*3+1], pos[idx[t+2]*3+2] };
+        const size_t i0 = idx[t], i1 = idx[t+1], i2 = idx[t+2];
+        if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) continue;
+        Vec3 a = { pos[i0*3], pos[i0*3+1], pos[i0*3+2] };
+        Vec3 b = { pos[i1*3], pos[i1*3+1], pos[i1*3+2] };
+        Vec3 c = { pos[i2*3], pos[i2*3+1], pos[i2*3+2] };
         float e1 = std::sqrt(lenSq(b - a));
         float e2 = std::sqrt(lenSq(c - a));
         float e3 = std::sqrt(lenSq(c - b));
@@ -321,7 +324,7 @@ SkinData voxelBindWeights(const MeshData& mesh,
     std::vector<float> parentSegLen(nBones, 0.0f);
     for (size_t i = 0; i < nBones; ++i) {
         int p = skeleton.bones[i].parent;
-        if (p >= 0) {
+        if (p >= 0 && static_cast<size_t>(p) < nBones) {
             parentSegLen[i] = std::sqrt(lenSq(headW[i] - headW[p]));
         }
     }

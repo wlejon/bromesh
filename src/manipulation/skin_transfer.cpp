@@ -17,7 +17,10 @@ SkinData transferSkinWeights(const MeshData& target,
     out.boneWeights.assign(target.vertexCount() * 4, 0.0f);
     out.boneIndices.assign(target.vertexCount() * 4, 0u);
 
-    if (source.empty() || target.empty() || sourceSkin.boneWeights.empty()) {
+    const size_t srcNeed = source.vertexCount() * 4;
+    if (source.empty() || target.empty() ||
+        sourceSkin.boneWeights.size() < srcNeed ||
+        sourceSkin.boneIndices.size() < srcNeed) {
         return out;
     }
 

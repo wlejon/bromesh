@@ -118,6 +118,7 @@ void bakeCurvature(MeshData& mesh, float scale) {
     size_t triCount = mesh.triangleCount();
     for (size_t t = 0; t < triCount; ++t) {
         uint32_t v[3] = {mesh.indices[t*3+0], mesh.indices[t*3+1], mesh.indices[t*3+2]};
+        if (v[0] >= vertCount || v[1] >= vertCount || v[2] >= vertCount) continue;
         for (int i = 0; i < 3; ++i) {
             uint32_t a = v[i], b = v[(i+1)%3];
             auto addUnique = [](std::vector<uint32_t>& list, uint32_t val) {

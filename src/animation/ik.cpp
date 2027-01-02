@@ -72,7 +72,8 @@ static void accumulateBoneWorld(const Skeleton& skeleton, const Pose& pose,
     int path[64];
     int depth = 0;
     int cur = bone;
-    while (cur >= 0 && depth < 64) {
+    const int nBones = static_cast<int>(skeleton.bones.size());
+    while (cur >= 0 && cur < nBones && depth < 64) {
         path[depth++] = cur;
         cur = skeleton.bones[cur].parent;
     }
@@ -129,7 +130,9 @@ bool solveTwoBoneIK(const Skeleton& skeleton,
                     const float targetWorld[3],
                     const float* poleWorld) {
     if (rootBone < 0 || midBone < 0 || endBone < 0) return false;
-    if ((int)skeleton.bones.size() <= std::max({rootBone, midBone, endBone})) return false;
+    const size_t nBones = skeleton.bones.size();
+    if (nBones <= static_cast<size_t>(std::max({rootBone, midBone, endBone}))) return false;
+    if (pose.data.size() < nBones * 10) return false;
     if (skeleton.bones[midBone].parent != rootBone) return false;
     if (skeleton.bones[endBone].parent != midBone) return false;
 
@@ -151,8 +154,17 @@ bool solveTwoBoneIK(const Skeleton& skeleton,
     // Clamp target so the triangle is realizable.
     float maxReach = aLen + bLen;
     if (cLen > maxReach) { v3norm(c); v3scale(c, maxReach - 1e-4f, c); cLen = maxReach - 1e-4f; }
-    float minReach = std::fabs(aLen - bLen);
-    if (cLen < minReach) { v3norm(c); v3scale(c, minReach + 1e-4f, c); cLen = minReach + 1e-4f; }
+    float minReach = std::max(std::fabs(aLen - bLen), 1e-4f);
+    if (cLen < minReach) {
+        if (cLen < 1e-6f) {
+            c[0] = 0.0f; c[1] = 1.0f; c[2] = 0.0f;
+        } else {
+            v3norm(c);
+        }
+        v3scale(c, minReach + 1e-4f, c);
+        cLen = minReach + 1e-4f;
+    }
+    if (!(cLen >= 1e-6f)) return false;
 
     // Compute desired elbow position in the plane through root, target, and
     // either the pole (if given) or the current elbow position.
