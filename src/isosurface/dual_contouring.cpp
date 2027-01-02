@@ -2,6 +2,8 @@
 #include "bromesh/manipulation/normals.h"
 
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace bromesh {
@@ -45,14 +47,25 @@ MeshData dualContour(const float* field, int gridX, int gridY, int gridZ,
     int cellsY = gridY - 1;
     int cellsZ = gridZ - 1;
 
-    std::vector<int> cellToVertex(cellsX * cellsY * cellsZ, -1);
+    const size_t gxSz = static_cast<size_t>(gridX);
+    const size_t gySz = static_cast<size_t>(gridY);
+    const size_t gzSz = static_cast<size_t>(gridZ);
+    const size_t cxSz = static_cast<size_t>(cellsX);
+    const size_t cySz = static_cast<size_t>(cellsY);
+    const size_t czSz = static_cast<size_t>(cellsZ);
+    if (gxSz > SIZE_MAX / gySz || gxSz * gySz > SIZE_MAX / gzSz) return mesh;
+    if (cxSz > SIZE_MAX / cySz || cxSz * cySz > SIZE_MAX / czSz) return mesh;
+    const size_t totalCells = cxSz * cySz * czSz;
+    if (totalCells > SIZE_MAX / sizeof(int)) return mesh;
 
-    auto fieldIdx = [&](int x, int y, int z) -> int {
-        return z * gridY * gridX + y * gridX + x;
+    std::vector<int> cellToVertex(totalCells, -1);
+
+    auto fieldIdx = [&](int x, int y, int z) -> size_t {
+        return (static_cast<size_t>(z) * gySz + static_cast<size_t>(y)) * gxSz + static_cast<size_t>(x);
     };
 
-    auto cellIdx = [&](int x, int y, int z) -> int {
-        return z * cellsY * cellsX + y * cellsX + x;
+    auto cellIdx = [&](int x, int y, int z) -> size_t {
+        return (static_cast<size_t>(z) * cySz + static_cast<size_t>(y)) * cxSz + static_cast<size_t>(x);
     };
 
     auto sampleField = [&](int x, int y, int z) -> float {

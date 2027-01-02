@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace bromesh {
@@ -20,15 +22,26 @@ MeshData surfaceNets(const float* field, int gridX, int gridY, int gridZ,
     int cellsY = gridY - 1;
     int cellsZ = gridZ - 1;
 
-    // Map from cell index to vertex index (-1 means no vertex).
-    std::vector<int> cellToVertex(cellsX * cellsY * cellsZ, -1);
+    const size_t gxSz = static_cast<size_t>(gridX);
+    const size_t gySz = static_cast<size_t>(gridY);
+    const size_t gzSz = static_cast<size_t>(gridZ);
+    const size_t cxSz = static_cast<size_t>(cellsX);
+    const size_t cySz = static_cast<size_t>(cellsY);
+    const size_t czSz = static_cast<size_t>(cellsZ);
+    if (gxSz > SIZE_MAX / gySz || gxSz * gySz > SIZE_MAX / gzSz) return mesh;
+    if (cxSz > SIZE_MAX / cySz || cxSz * cySz > SIZE_MAX / czSz) return mesh;
+    const size_t totalCells = cxSz * cySz * czSz;
+    if (totalCells > SIZE_MAX / sizeof(int)) return mesh;
 
-    auto fieldIdx = [&](int x, int y, int z) -> int {
-        return z * gridY * gridX + y * gridX + x;
+    // Map from cell index to vertex index (-1 means no vertex).
+    std::vector<int> cellToVertex(totalCells, -1);
+
+    auto fieldIdx = [&](int x, int y, int z) -> size_t {
+        return (static_cast<size_t>(z) * gySz + static_cast<size_t>(y)) * gxSz + static_cast<size_t>(x);
     };
 
-    auto cellIdx = [&](int x, int y, int z) -> int {
-        return z * cellsY * cellsX + y * cellsX + x;
+    auto cellIdx = [&](int x, int y, int z) -> size_t {
+        return (static_cast<size_t>(z) * cySz + static_cast<size_t>(y)) * cxSz + static_cast<size_t>(x);
     };
 
     // 8 corners of a cell at (cx, cy, cz) as offsets from (cx, cy, cz)
@@ -44,8 +57,9 @@ MeshData surfaceNets(const float* field, int gridX, int gridY, int gridZ,
         {0, 4}, {1, 5}, {2, 6}, {3, 7}  // Z-aligned
     };
 
-    const int blocksX = (cellsX + 7) / 8;
-    const int blocksY = (cellsY + 7) / 8;
+    const int blocksX = ((cellsX - 1) >> 3) + 1;
+    const int blocksY = ((cellsY - 1) >> 3) + 1;
+    const int blocksZ = ((cellsZ - 1) >> 3) + 1;
 
     // Phase 1: Place vertices
     for (int cz = 0; cz < cellsZ; ++cz) {
@@ -65,7 +79,8 @@ MeshData surfaceNets(const float* field, int gridX, int gridY, int gridZ,
             }
             for (int cx = 0; cx < cellsX; ++cx) {
                 if (rowBlocks && rowBlocks[cx >> 3] == 0) {
-                    cx = std::min(((cx >> 3) + 1) * 8, cellsX) - 1;
+                    const int nextX = static_cast<int>(std::min<size_t>((static_cast<size_t>(cx >> 3) + 1) * 8, cxSz));
+                    cx = nextX - 1;
                     continue;
                 }
                 // Get corner values
@@ -139,7 +154,7 @@ MeshData surfaceNets(const float* field, int gridX, int gridY, int gridZ,
 
     for (int gz = 0; gz < gridZ; ++gz) {
         int bz0 = (gz > 0) ? ((gz - 1) >> 3) : 0;
-        int bz1 = std::min(gz >> 3, ((cellsZ + 7) / 8) - 1);
+        int bz1 = std::min(gz >> 3, blocksZ - 1);
         for (int gy = 0; gy < gridY; ++gy) {
             int by0 = (gy > 0) ? ((gy - 1) >> 3) : 0;
             int by1 = std::min(gy >> 3, blocksY - 1);
@@ -164,7 +179,8 @@ MeshData surfaceNets(const float* field, int gridX, int gridY, int gridZ,
                                      activeBlockMask[(static_cast<size_t>(bz1) * blocksY + by0) * blocksX + bx] != 0 ||
                                      activeBlockMask[(static_cast<size_t>(bz1) * blocksY + by1) * blocksX + bx] != 0;
                     if (!blkActive) {
-                        gx = std::min((bx + 1) * 8, gridX) - 1;
+                        const int nextX = static_cast<int>(std::min<size_t>((static_cast<size_t>(bx) + 1) * 8, gxSz));
+                        gx = nextX - 1;
                         continue;
                     }
                 }
