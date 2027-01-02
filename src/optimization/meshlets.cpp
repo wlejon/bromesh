@@ -1,5 +1,7 @@
 #include "bromesh/optimization/meshlets.h"
 
+#include <cstdint>
+
 #ifdef BROMESH_HAS_MESHOPTIMIZER
 #include <meshoptimizer.h>
 #endif
@@ -11,10 +13,26 @@ std::vector<Meshlet> buildMeshlets(const MeshData& mesh,
 #ifdef BROMESH_HAS_MESHOPTIMIZER
     if (mesh.empty() || mesh.indices.empty()) return {};
 
-    size_t indexCount = mesh.indices.size();
     size_t vertexCount = mesh.vertexCount();
     size_t maxVerts = params.maxVertices;
     size_t maxTris = params.maxTriangles;
+    if (vertexCount == 0 || maxVerts < 3 || maxVerts > 256 || maxTris < 1 || maxTris > 512) return {};
+
+    std::vector<uint32_t> validIndices;
+    const size_t triCount = mesh.indices.size() / 3;
+    validIndices.reserve(triCount * 3);
+    for (size_t t = 0; t < triCount; ++t) {
+        const uint32_t i0 = mesh.indices[t * 3 + 0];
+        const uint32_t i1 = mesh.indices[t * 3 + 1];
+        const uint32_t i2 = mesh.indices[t * 3 + 2];
+        if (i0 < vertexCount && i1 < vertexCount && i2 < vertexCount) {
+            validIndices.push_back(i0);
+            validIndices.push_back(i1);
+            validIndices.push_back(i2);
+        }
+    }
+    if (validIndices.empty()) return {};
+    size_t indexCount = validIndices.size();
 
     size_t maxMeshlets = meshopt_buildMeshletsBound(indexCount, maxVerts, maxTris);
 
@@ -26,7 +44,7 @@ std::vector<Meshlet> buildMeshlets(const MeshData& mesh,
         rawMeshlets.data(),
         meshletVertices.data(),
         meshletTriangles.data(),
-        mesh.indices.data(),
+        validIndices.data(),
         indexCount,
         mesh.positions.data(),
         vertexCount,

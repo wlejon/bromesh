@@ -185,8 +185,16 @@ struct ExprParser {
         return emit({SdfExprOp::Mul, base, base, -1, 0.0f});
     }
 
+    int depth = 0;
+    static constexpr int kMaxDepth = 64;
+
     int parseUnary() {
         skipWs();
+        if (depth >= kMaxDepth) {
+            throw std::invalid_argument("Custom SDF expression: maximum nesting depth exceeded");
+        }
+        ++depth;
+        struct DepthPop { int& d; ~DepthPop() { --d; } } pop{depth};
         if (match('+')) return parseUnary();
         if (match('-')) {
             int v = parseUnary();
@@ -197,6 +205,11 @@ struct ExprParser {
 
     int parsePrimary() {
         skipWs();
+        if (depth >= kMaxDepth) {
+            throw std::invalid_argument("Custom SDF expression: maximum nesting depth exceeded");
+        }
+        ++depth;
+        struct DepthPop { int& d; ~DepthPop() { --d; } } pop{depth};
         if (match('(')) {
             int v = parseExpression();
             if (!match(')')) {
@@ -206,13 +219,20 @@ struct ExprParser {
         }
 
         if (pos < src.size() && (std::isdigit(static_cast<unsigned char>(src[pos])) || src[pos] == '.')) {
-            const char* start = src.data() + pos;
+            size_t end = pos;
+            while (end < src.size() && (std::isdigit(static_cast<unsigned char>(src[end])) || src[end] == '.')) ++end;
+            if (end < src.size() && (src[end] == 'e' || src[end] == 'E')) {
+                ++end;
+                if (end < src.size() && (src[end] == '+' || src[end] == '-')) ++end;
+                while (end < src.size() && std::isdigit(static_cast<unsigned char>(src[end]))) ++end;
+            }
+            std::string numStr(src.substr(pos, end - pos));
             char* endPtr = nullptr;
-            float val = std::strtof(start, &endPtr);
-            if (endPtr == start) {
+            float val = std::strtof(numStr.c_str(), &endPtr);
+            if (endPtr == numStr.c_str()) {
                 throw std::invalid_argument("Custom SDF expression: invalid numeric literal");
             }
-            pos += static_cast<size_t>(endPtr - start);
+            pos += static_cast<size_t>(endPtr - numStr.c_str());
             if (pos < src.size() && (src[pos] == 'f' || src[pos] == 'F')) {
                 ++pos;
             }

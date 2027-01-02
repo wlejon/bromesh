@@ -191,14 +191,18 @@ PolyMesh PolyMesh::fromMeshData(const std::vector<float>& positions,
     pm.faces_.reserve(tcount);
     pm.halfEdges_.reserve(tcount * 3);
     for (size_t t = 0; t < tcount; ++t) {
+        const uint32_t i0 = indices[t*3 + 0];
+        const uint32_t i1 = indices[t*3 + 1];
+        const uint32_t i2 = indices[t*3 + 2];
+        if (i0 >= vcount || i1 >= vcount || i2 >= vcount) continue;
         Face f;
         f.group = (t < triToGroup.size()) ? triToGroup[t] : -1;
         int32_t fi = (int32_t)pm.faces_.size();
         int32_t h0 = (int32_t)pm.halfEdges_.size();
         int32_t h1 = h0 + 1, h2 = h0 + 2;
-        pm.halfEdges_.push_back(HalfEdge{(int32_t)indices[t*3 + 0], NONE, h1, fi});
-        pm.halfEdges_.push_back(HalfEdge{(int32_t)indices[t*3 + 1], NONE, h2, fi});
-        pm.halfEdges_.push_back(HalfEdge{(int32_t)indices[t*3 + 2], NONE, h0, fi});
+        pm.halfEdges_.push_back(HalfEdge{(int32_t)i0, NONE, h1, fi});
+        pm.halfEdges_.push_back(HalfEdge{(int32_t)i1, NONE, h2, fi});
+        pm.halfEdges_.push_back(HalfEdge{(int32_t)i2, NONE, h0, fi});
         f.halfEdge = h0;
         pm.faces_.push_back(f);
         for (int k = 0; k < 3; ++k) {
@@ -244,11 +248,15 @@ PolyMesh PolyMesh::fromPolygons(const std::vector<float>& positions,
     for (size_t f = 0; f < fcount; ++f) {
         const uint32_t start = polyOffsets[f];
         const uint32_t end = polyOffsets[f + 1];
-        if (end - start < 3) continue;
+        if (start > end || end > polyVerts.size() || end - start < 3) continue;
         std::vector<int32_t> verts;
         verts.reserve(end - start);
-        for (uint32_t k = start; k < end; ++k) verts.push_back((int32_t)polyVerts[k]);
-        pm.addFace(verts, f < faceGroups.size() ? faceGroups[f] : -1);
+        bool valid = true;
+        for (uint32_t k = start; k < end; ++k) {
+            if (polyVerts[k] >= vcount) { valid = false; break; }
+            verts.push_back((int32_t)polyVerts[k]);
+        }
+        if (valid) pm.addFace(verts, f < faceGroups.size() ? faceGroups[f] : -1);
     }
     pm.rematchTwins();
     return pm;

@@ -333,7 +333,12 @@ MeshData progressiveMeshAtTriangleCount(const ProgressiveMesh& pm,
     for (uint32_t i = 0; i < vertCount; ++i) remap[i] = i;
 
     auto resolveVertex = [&](uint32_t v) -> uint32_t {
-        while (remap[v] != v) v = remap[v];
+        if (v >= vertCount) return 0;
+        for (uint32_t steps = 0; steps < vertCount && remap[v] != v; ++steps) {
+            const uint32_t next = remap[v];
+            if (next >= vertCount) break;
+            v = next;
+        }
         return v;
     };
 
@@ -344,15 +349,16 @@ MeshData progressiveMeshAtTriangleCount(const ProgressiveMesh& pm,
 
         uint32_t from = col.vertexFrom;
         uint32_t to = col.vertexTo;
+        if (from >= vertCount || to >= vertCount || from == to) continue;
 
         remap[from] = to;
 
         // Update target position
-        mesh.positions[to*3+0] = col.targetPosition[0];
-        mesh.positions[to*3+1] = col.targetPosition[1];
-        mesh.positions[to*3+2] = col.targetPosition[2];
+        mesh.positions[static_cast<size_t>(to) * 3 + 0] = col.targetPosition[0];
+        mesh.positions[static_cast<size_t>(to) * 3 + 1] = col.targetPosition[1];
+        mesh.positions[static_cast<size_t>(to) * 3 + 2] = col.targetPosition[2];
 
-        currentTri -= col.numTrianglesRemoved;
+        currentTri = (col.numTrianglesRemoved >= currentTri) ? 0 : (currentTri - col.numTrianglesRemoved);
     }
 
     // Apply remap to indices and remove degenerate triangles
@@ -527,40 +533,54 @@ ProgressiveMesh deserializeProgressiveMesh(const uint8_t* data, size_t size) {
     uint32_t collapseCount = readU32(ptr);
     uint32_t flags = readU32(ptr);
 
-    // Compute expected size
-    size_t expectedSize = 24; // header: 6 x uint32
-    expectedSize += vertCount * 3 * 4; // positions
-    if (flags & 1) expectedSize += vertCount * 3 * 4; // normals
-    if (flags & 2) expectedSize += vertCount * 2 * 4; // uvs
-    if (flags & 4) expectedSize += vertCount * 4 * 4; // colors
-    expectedSize += idxCount * 4; // indices
-    expectedSize += collapseCount * 24; // collapses (6 * 4 bytes each)
-    if (size < expectedSize) return pm;
+    // Compute expected size in 64-bit arithmetic to prevent uint32 overflow.
+    const uint64_t vc = vertCount;
+    const uint64_t ic = idxCount;
+    const uint64_t cc = collapseCount;
+    constexpr uint64_t kMaxCount = uint64_t{1} << 24;
+    if (vc > kMaxCount || ic > kMaxCount || cc > kMaxCount) return pm;
+
+    uint64_t expectedSize = 24; // header: 6 x uint32
+    expectedSize += vc * 12; // positions
+    if (flags & 1) expectedSize += vc * 12; // normals
+    if (flags & 2) expectedSize += vc * 8;  // uvs
+    if (flags & 4) expectedSize += vc * 16; // colors
+    expectedSize += ic * 4;  // indices
+    expectedSize += cc * 24; // collapses (6 * 4 bytes each)
+    if (static_cast<uint64_t>(size) < expectedSize) return pm;
 
     auto& m = pm.baseMesh;
-    m.positions.resize(vertCount * 3);
-    for (size_t i = 0; i < vertCount * 3; ++i) m.positions[i] = readF32(ptr);
+    const size_t vcSz = static_cast<size_t>(vertCount);
+    m.positions.resize(vcSz * 3);
+    for (size_t i = 0; i < vcSz * 3; ++i) m.positions[i] = readF32(ptr);
 
     if (flags & 1) {
-        m.normals.resize(vertCount * 3);
-        for (size_t i = 0; i < vertCount * 3; ++i) m.normals[i] = readF32(ptr);
+        m.normals.resize(vcSz * 3);
+        for (size_t i = 0; i < vcSz * 3; ++i) m.normals[i] = readF32(ptr);
     }
     if (flags & 2) {
-        m.uvs.resize(vertCount * 2);
-        for (size_t i = 0; i < vertCount * 2; ++i) m.uvs[i] = readF32(ptr);
+        m.uvs.resize(vcSz * 2);
+        for (size_t i = 0; i < vcSz * 2; ++i) m.uvs[i] = readF32(ptr);
     }
     if (flags & 4) {
-        m.colors.resize(vertCount * 4);
-        for (size_t i = 0; i < vertCount * 4; ++i) m.colors[i] = readF32(ptr);
+        m.colors.resize(vcSz * 4);
+        for (size_t i = 0; i < vcSz * 4; ++i) m.colors[i] = readF32(ptr);
     }
 
     m.indices.resize(idxCount);
-    for (size_t i = 0; i < idxCount; ++i) m.indices[i] = readU32(ptr);
+    for (size_t i = 0; i < idxCount; ++i) {
+        const uint32_t idx = readU32(ptr);
+        if (idx >= vertCount) return ProgressiveMesh{};
+        m.indices[i] = idx;
+    }
 
     pm.collapses.resize(collapseCount);
     for (size_t i = 0; i < collapseCount; ++i) {
-        pm.collapses[i].vertexFrom = readU32(ptr);
-        pm.collapses[i].vertexTo = readU32(ptr);
+        const uint32_t vf = readU32(ptr);
+        const uint32_t vt = readU32(ptr);
+        if (vf >= vertCount || vt >= vertCount || vf == vt) return ProgressiveMesh{};
+        pm.collapses[i].vertexFrom = vf;
+        pm.collapses[i].vertexTo = vt;
         pm.collapses[i].targetPosition[0] = readF32(ptr);
         pm.collapses[i].targetPosition[1] = readF32(ptr);
         pm.collapses[i].targetPosition[2] = readF32(ptr);

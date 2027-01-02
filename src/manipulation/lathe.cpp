@@ -134,6 +134,8 @@ MeshData lathe(const std::vector<bromath::Vec2>& profile, const LatheOptions& op
 
     size_t startJ = hasBottomPole ? 1 : 0;
     size_t endJ = hasTopPole ? (M - 2) : (M - 1);
+    if (startJ > endJ || segments < 3) return {};
+    segments = std::min(segments, 65536);
 
     // Grid of vertices: grid[s][j - startJ]
     const size_t numRows = endJ - startJ + 1;
